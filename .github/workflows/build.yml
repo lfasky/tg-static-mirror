@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
     paths-ignore:
+      - 'docs/**'
       - 'site/**'
       - 'cache/**'
   schedule:
@@ -38,13 +39,13 @@ jobs:
           CHANNEL: ixicxx
           SITE_URL: https://tg.ixic.eu.org
           DOMAIN: tg.ixic.eu.org
-        run: python generate.py --out site --cache cache/last_good.html
+        run: python generate.py --out docs --cache cache/last_good.html
 
       - name: Commit and push
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add site cache
+          git add docs cache
           if git diff --cached --quiet; then
             echo "No changes to commit"
           else
