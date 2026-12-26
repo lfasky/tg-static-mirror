@@ -1,0 +1,23 @@
+{
+  "version": "https://jsonfeed.org/version/1.1",
+  "title": "IXIC",
+  "description": "网站合集与效率工具分享",
+  "home_page_url": "https://tg.ixic.eu.org/",
+  "feed_url": "https://tg.ixic.eu.org/feed.json",
+  "items": [
+    {
+      "id": "https://tg.ixic.eu.org/posts/185.html",
+      "url": "https://t.me/ixicxx/185",
+      "title": "苹果快捷指令 网站合集 几乎想要的都能找到~~ https://www.rcuts.com https://www.kejicut.com",
+      "content_html": "苹果快捷指令 网站合集<br/><br/>几乎想要的都能找到~~<br/><br/><a href=\"https://www.rcuts.com/\" rel=\"noopener noreferrer\" target=\"_blank\">https://www.rcuts.com</a><br/><a href=\"https://www.kejicut.com/\" rel=\"noopener noreferrer\" target=\"_blank\">https://www.kejicut.com</a>",
+      "date_published": "2026-08-18T16:59:56+00:00"
+    },
+    {
+      "id": "https://tg.ixic.eu.org/posts/183.html",
+      "url": "https://t.me/ixicxx/183",
+      "title": "在线听歌网站合集，全都测试过，亲测可用，部分支持下载～ https://www.gequhai.com/ https://www.qqmp3.vip/",
+      "content_html": "在线听歌网站合集，全都测试过，亲测可用，部分支持下载～<br/><br/><a href=\"https://www.gequhai.com/\" rel=\"noopener noreferrer\" target=\"_blank\">https://www.gequhai.com/</a><br/><a href=\"https://www.qqmp3.vip/\" rel=\"noopener noreferrer\" target=\"_blank\">https://www.qqmp3.vip/</a>",
+      "date_published": "2026-05-16T13:56:40+00:00"
+    }
+  ]
+}
