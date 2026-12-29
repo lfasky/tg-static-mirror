@@ -39,7 +39,7 @@ jobs:
           CHANNEL: ixicxx
           SITE_URL: https://tg.ixic.eu.org
           DOMAIN: tg.ixic.eu.org
-        run: python generate.py --out docs --cache cache/last_good.html
+        run: python generate.py --out docs --cache cache --max-pages 25
 
       - name: Commit and push
         run: |
