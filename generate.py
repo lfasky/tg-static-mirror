@@ -1,12 +1,19 @@
 #!/usr/bin/env python3
-"""Telegram 频道静态镜像生成器。
+"""Telegram 频道静态镜像生成器（全量历史 + 完整 UI）。
 
-抓取 https://t.me/s/<CHANNEL>，生成静态 HTML / RSS / JSON Feed，
+抓取 https://t.me/s/<CHANNEL>，按 ?before=<id> 翻页拿全量历史，
+生成静态 HTML / 归档页 / 搜索索引 / RSS / JSON Feed，
 供 GitHub Pages 或任意静态托管使用，不依赖 Cloudflare Pages 或 SSR。
 
 用法:
-    python generate.py --channel ixicxx --out site --site-url https://tg.ixic.eu.org
-    python generate.py --source fixtures/telegram.html --out site   # 离线自测
+    python generate.py --channel ixicxx --out docs --site-url https://tg.ixic.eu.org
+    python generate.py --source fixtures/telegram.html --out docs   # 离线自测
+    python generate.py --source fixtures/page1.html --pages fixtures/page2.html ... --out docs
+
+增量策略:
+    - 每次抓第一页；有 cache/posts.json 且无新消息时直接复用全量缓存（每 15 分钟仅 1 次请求）
+    - 首次运行或检测到新消息时，自动按 before 翻抓补全历史，最多 --max-pages 页
+    - 在线抓取全失败时用 cache/posts.json 或 cache/last_good.html 兜底；解析到 0 条时拒绝覆盖站点
 """
 
 import argparse
@@ -18,11 +25,12 @@ import shutil
 import sys
 import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from bs4 import BeautifulSoup, NavigableString, Tag
+from bs4 import BeautifulSoup
 
 DEFAULT_HOSTS = ["t.me", "telegram.dog", "telegram.me"]
 USER_AGENT = (
@@ -33,6 +41,7 @@ ALLOWED_TAGS = {
     "a", "b", "strong", "i", "em", "u", "s", "br", "code", "pre",
     "blockquote", "ul", "ol", "li", "p", "span", "tg-spoiler",
 }
+HOME_PAGE_SIZE = 20  # 每页展示条数：首页 + /page/2/、/page/3/ ... 全量分页
 
 
 def sanitize_html(fragment: str) -> str:
@@ -58,8 +67,21 @@ def sanitize_html(fragment: str) -> str:
     return str(soup)
 
 
+def extract_before(soup: BeautifulSoup) -> str:
+    """从 t.me 页面提取下一页 before 参数（更早的消息 ID）。"""
+    more = soup.select_one(".tme_messages_more[data-before]")
+    if more and more.get("data-before", "").isdigit():
+        return more["data-before"]
+    prev = soup.select_one('link[rel="prev"][href]')
+    if prev:
+        qs = urllib.parse.parse_qs(urllib.parse.urlparse(prev["href"]).query)
+        if qs.get("before") and qs["before"][0].isdigit():
+            return qs["before"][0]
+    return ""
+
+
 def parse_channel(raw_html: str, channel: str) -> dict:
-    """解析 t.me/s/<channel> 页面，返回频道信息与消息列表（最新在前）。"""
+    """解析 t.me/s/<channel> 单页，返回频道信息、消息列表（最新在前）与翻页游标。"""
     soup = BeautifulSoup(raw_html, "html.parser")
     title_el = soup.select_one(".tgme_channel_info_header_title")
     desc_el = soup.select_one(".tgme_channel_info_description")
@@ -105,14 +127,15 @@ def parse_channel(raw_html: str, channel: str) -> dict:
         "title": title_el.get_text(strip=True) if title_el else channel,
         "description": desc_el.get_text(" ", strip=True) if desc_el else "",
         "posts": posts,
+        "next_before": extract_before(soup),
     }
 
 
-def fetch_source(channel: str, hosts: list[str], timeout: int) -> tuple[str, str]:
-    """轮换多个 Telegram 前端域名抓取，返回 (原始 HTML, 来源 URL)。"""
+def fetch_source(channel: str, hosts: list[str], timeout: int, before: str = "") -> tuple[str, str]:
+    """轮换多个 Telegram 前端域名抓取单页，返回 (原始 HTML, 来源 URL)。"""
     errors = []
     for host in hosts:
-        url = f"https://{host}/s/{channel}"
+        url = f"https://{host}/s/{channel}" + (f"?before={before}" if before else "")
         try:
             req = urllib.request.Request(
                 url,
@@ -124,7 +147,8 @@ def fetch_source(channel: str, hosts: list[str], timeout: int) -> tuple[str, str
             )
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 raw = resp.read().decode("utf-8", "replace")
-            if parse_channel(raw, channel)["posts"]:
+            parsed = parse_channel(raw, channel)
+            if parsed["posts"]:
                 return raw, url
             errors.append(f"{host}: 页面无有效消息（可能限流）")
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
@@ -132,94 +156,441 @@ def fetch_source(channel: str, hosts: list[str], timeout: int) -> tuple[str, str
     raise RuntimeError("所有 Telegram 前端抓取失败 -> " + "; ".join(errors))
 
 
-def format_post_time(dt: str) -> str:
-    """把 ISO 时间转成中文展示时间（Asia/Shanghai）。"""
+def format_post_time(dt: str) -> tuple[str, str, str]:
+    """把 ISO 时间转成 (日期标签, 时刻, 完整标题)，时区 Asia/Shanghai。"""
     if not dt:
-        return ""
+        return "", "", ""
     try:
         parsed = datetime.fromisoformat(dt.replace("Z", "+00:00"))
         local = parsed.astimezone(timezone(offset=timedelta(hours=8)))
         weekday = "周" + "一二三四五六日"[local.weekday()]
-        return f"{local:%H:%M} · {local.year}年{local.month}月{local.day}日 · {weekday}"
+        return (
+            f"{local.year}-{local.month:02d}-{local.day:02d} {weekday}",
+            f"{local:%H:%M}",
+            f"{local.year}年{local.month}月{local.day}日 {weekday} {local:%H:%M}",
+        )
     except ValueError:
-        return dt
+        return dt, "", dt
+
+
+def post_month(dt: str) -> str:
+    """取文章所属月份 YYYY-MM，用于归档分组。"""
+    if not dt:
+        return "未知日期"
+    try:
+        parsed = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+        local = parsed.astimezone(timezone(offset=timedelta(hours=8)))
+        return f"{local.year}-{local.month:02d}"
+    except ValueError:
+        return "未知日期"
+
+
+def post_title(post: dict) -> str:
+    """取文章标题：正文首行截断，纯图片用 #ID。"""
+    first = post["text"].splitlines()[0].strip() if post["text"] else ""
+    return first[:120] if first else f"#{post['id']}"
 
 
 STYLE = """
-:root { --bg:#f4f1ec; --fg:#2b2825; --muted:#8a8177; --accent:#b5651d; --line:#e2dcd3; }
+:root {
+  --bg:#f4f1ec; --card:#faf8f5; --fg:#2b2825; --muted:#6f665d;
+  --accent:#b5651d; --accent-soft:#f3e5d6; --line:#e2dcd3;
+  --shadow:0 1px 2px rgba(43,40,37,.05);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#191817; --card:#22201e; --fg:#ebe6df; --muted:#a79e94;
+    --accent:#e09a55; --accent-soft:#332a21; --line:#35312c;
+    --shadow:0 1px 3px rgba(0,0,0,.35);
+  }
+}
 * { box-sizing:border-box; }
+html { scroll-behavior:smooth; }
 body { margin:0; background:var(--bg); color:var(--fg);
-  font-family:Georgia,"Songti SC","Noto Serif CJK SC",serif; line-height:1.75; }
-#wrapper { max-width:760px; margin:0 auto; padding:48px 22px 80px; }
-header { border-bottom:1px solid var(--line); padding-bottom:18px; margin-bottom:30px; }
-h1 { font-size:1.9rem; margin:0 0 6px; letter-spacing:.02em; }
-.site-desc { color:var(--muted); font-size:.92rem; margin:0; }
+  font-family:Georgia,"Songti SC","Noto Serif CJK SC",serif; font-size:16px; line-height:1.85;
+  -webkit-font-smoothing:antialiased; }
+#wrapper { max-width:780px; margin:0 auto; padding:40px 22px 80px; }
+header { border-bottom:1px solid var(--line); padding-bottom:22px; margin-bottom:26px; }
+h1 { font-size:2rem; margin:0 0 6px; letter-spacing:.02em; line-height:1.3; }
+.site-desc { color:var(--muted); font-size:.92rem; margin:0 0 14px; }
+.site-nav { display:flex; flex-wrap:wrap; gap:8px 18px; font-size:.9rem; }
+.site-nav a { color:var(--muted); padding:3px 0; }
+.site-nav a.active { color:var(--accent); font-weight:600; }
 a { color:var(--accent); text-decoration:none; }
-a:hover { text-decoration:underline; }
-.item { display:grid; grid-template-columns:130px 1fr; gap:16px;
-  padding:18px 0; border-bottom:1px solid var(--line); }
-.time-box { position:relative; color:var(--muted); font-size:.78rem; padding-top:3px; }
-.time-box::after { content:""; position:absolute; right:-8px; top:9px;
+p a, li a, blockquote a { text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1px; }
+a:hover { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+.search-panel { margin:0 0 28px; }
+.search-input { width:100%; padding:11px 14px; font:inherit; font-size:.95rem;
+  color:var(--fg); background:var(--card); border:1px solid var(--line);
+  border-radius:8px; outline:none; box-shadow:var(--shadow); }
+.search-input:focus { border-color:var(--accent); }
+.search-meta { font-size:.82rem; color:var(--muted); margin:8px 2px 0; }
+#search-hits { margin-top:14px; border-top:1px solid var(--line); }
+.hit { display:block; padding:10px 2px; border-bottom:1px solid var(--line); }
+.hit-title { display:block; font-size:.96rem; color:var(--fg); }
+.hit-title:hover { color:var(--accent); }
+.hit-meta { font-size:.78rem; color:var(--muted); }
+.hit-snippet { display:block; font-size:.84rem; color:var(--muted); margin-top:2px; }
+.list-heading { font-size:.84rem; color:var(--muted); letter-spacing:.04em;
+  margin:0 0 10px; text-transform:uppercase; }
+.item { display:grid; grid-template-columns:132px 1fr; gap:18px;
+  padding:22px 0; border-bottom:1px solid var(--line); }
+.time-box { position:relative; color:var(--muted); font-size:.78rem; padding-top:3px; line-height:1.5; }
+.time-box::after { content:""; position:absolute; right:-9px; top:9px;
   width:6px; height:6px; border-radius:50%; background:var(--accent); }
-.time a { color:var(--muted); }
-.text-box { overflow-wrap:anywhere; }
+.time-box time { display:flex; flex-direction:column; color:var(--muted); }
+.time-box .t-clock { font-size:.95rem; color:var(--fg); font-weight:600; }
+.text-box { overflow-wrap:anywhere; min-width:0; }
 .text-box p { margin:0 0 10px; }
-.text-box img { max-width:100%; height:auto; border-radius:6px; display:block; margin:12px 0; }
-.text-box blockquote { margin:10px 0; padding-left:12px; border-left:3px solid var(--line); color:var(--muted); }
-.post-nav { margin-top:20px; font-size:.86rem; color:var(--muted); }
-footer { margin-top:48px; color:var(--muted); font-size:.8rem; text-align:center; }
-@media (max-width:600px) { .item { grid-template-columns:1fr; gap:4px; } .time-box::after { display:none; } }
+.text-box a { overflow-wrap:anywhere; }
+.text-box img { max-width:100%; height:auto; display:block; margin:12px 0; }
+.text-box blockquote { margin:10px 0; padding:2px 0 2px 12px;
+  border-left:3px solid var(--accent-soft); color:var(--muted); }
+.text-box pre { background:var(--card); border:1px solid var(--line);
+  padding:10px 12px; border-radius:6px; overflow-x:auto; font-size:.86rem; }
+.photo-btn { display:block; width:100%; padding:0; margin:12px 0; border:0;
+  background:none; cursor:zoom-in; border-radius:8px; overflow:hidden; }
+.photo-btn img { width:100%; margin:0; aspect-ratio:4/3; object-fit:cover;
+  background:var(--card); transition:transform .2s ease; }
+.photo-btn:hover img { transform:scale(1.015); }
+.lightbox { padding:0; border:0; background:transparent; max-width:96vw; max-height:94vh;
+  margin:auto; overflow:visible; }
+.lightbox::backdrop { background:rgba(12,11,10,.88); }
+.lightbox img { display:block; max-width:92vw; max-height:88vh;
+  width:auto; height:auto; object-fit:contain; border-radius:6px; }
+.lb-close { position:fixed; top:18px; right:22px; width:38px; height:38px;
+  border:0; border-radius:50%; background:rgba(255,255,255,.16); color:#fff;
+  font-size:1.2rem; cursor:pointer; line-height:38px; }
+.post-nav { margin-top:14px; font-size:.82rem; color:var(--muted); }
+.post-nav a { color:var(--muted); }
+.post-nav a:hover { color:var(--accent); }
+.page-bar { margin:28px 0 0; padding:18px 12px; text-align:center;
+  background:var(--card); border:1px solid var(--line); border-radius:10px; }
+.page-bar .pg-info { color:var(--muted); font-size:.84rem; margin:0 0 12px; }
+.pg-links { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px; }
+.pg-btn, .pg-num { display:inline-block; min-width:34px; padding:5px 11px;
+  border:1px solid var(--line); border-radius:6px; font-size:.86rem;
+  color:var(--fg); background:var(--bg); }
+.pg-btn:hover, .pg-num:hover { border-color:var(--accent); color:var(--accent); text-decoration:none; }
+.pg-num.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
+.pg-btn.disabled { opacity:.4; pointer-events:none; }
+.pg-dots { color:var(--muted); padding:0 2px; }
+.page-bar .pg-archive { display:inline-block; margin-top:12px; font-size:.84rem; color:var(--muted); }
+.page-bar .pg-archive:hover { color:var(--accent); }
+.btn { display:inline-block; padding:8px 18px; border-radius:999px;
+  background:var(--accent); color:#fff; font-size:.9rem; }
+.btn:hover { color:#fff; text-decoration:none; opacity:.9; }
+.post-header { margin-bottom:20px; padding-bottom:14px; border-bottom:1px solid var(--line); }
+.post-header .time { font-size:.84rem; color:var(--muted); }
+.pager { display:grid; grid-template-columns:1fr 1fr; gap:12px;
+  margin:32px 0 0; padding-top:20px; border-top:1px solid var(--line); }
+.pager a { display:block; padding:12px 14px; background:var(--card);
+  border:1px solid var(--line); border-radius:8px; font-size:.88rem; }
+.pager a span { display:block; font-size:.76rem; color:var(--muted); margin-bottom:3px; }
+.pager .next { text-align:right; }
+.archive-month { margin:0 0 28px; }
+.archive-month h2 { font-size:1.05rem; margin:0 0 8px; padding-bottom:6px;
+  border-bottom:1px solid var(--line); color:var(--accent); }
+.archive-row { display:flex; gap:14px; align-items:baseline; padding:7px 0;
+  border-bottom:1px dashed var(--line); font-size:.92rem; }
+.archive-row .day { color:var(--muted); font-size:.78rem; min-width:52px; }
+.archive-row .anon { margin-left:auto; color:var(--muted); font-size:.78rem; }
+footer { margin-top:56px; padding-top:18px; border-top:1px solid var(--line);
+  color:var(--muted); font-size:.8rem; text-align:center; }
+@media (max-width:620px) {
+  #wrapper { padding:28px 16px 60px; }
+  .item { grid-template-columns:1fr; gap:6px; padding:18px 0; }
+  .time-box::after { display:none; }
+  .time-box time { flex-direction:row; gap:8px; align-items:center; }
+  .time-box .t-clock { font-size:.82rem; font-weight:600; }
+  h1 { font-size:1.55rem; }
+  .pager { grid-template-columns:1fr; }
+}
 """
 
 
-def render_page(title: str, description: str, body: str, site_url: str, channel: str) -> str:
+SEARCH_JS = """
+(function () {
+  var input = document.getElementById('q');
+  var box = document.getElementById('search-hits');
+  var meta = document.getElementById('search-meta');
+  var hideIds = (document.body.getAttribute('data-hide-on-search') || '').split(',');
+  var indexUrl = document.body.getAttribute('data-index') || 'search-index.json';
+  var data = null, timer = null;
+  function clearView() {
+    box.hidden = true; box.textContent = '';
+    hideIds.forEach(function (id) { var el = document.getElementById(id); if (el) el.hidden = false; });
+    if (meta) meta.textContent = '';
+  }
+  function run(q) {
+    q = q.trim().toLocaleLowerCase();
+    if (!q) { clearView(); return; }
+    if (!data) {
+      fetch(indexUrl).then(function (r) { return r.json(); }).then(function (j) {
+        data = j.items || [];
+        render(q);
+      }).catch(function () { if (meta) meta.textContent = '搜索索引加载失败'; });
+      return;
+    }
+    render(q);
+  }
+  function render(q) {
+    var hits = data.filter(function (p) {
+      return (p.id + ' ' + p.title + ' ' + p.text).toLocaleLowerCase().indexOf(q) !== -1;
+    });
+    hideIds.forEach(function (id) { var el = document.getElementById(id); if (el) el.hidden = true; });
+    box.textContent = '';
+    if (meta) meta.textContent = '找到 ' + hits.length + ' 条结果';
+    if (!hits.length) {
+      var empty = document.createElement('p');
+      empty.className = 'search-meta';
+      empty.textContent = '没有匹配的文章';
+      box.appendChild(empty);
+      box.hidden = false;
+      return;
+    }
+    hits.slice(0, 100).forEach(function (p) {
+      var a = document.createElement('a');
+      a.className = 'hit'; a.href = p.href;
+      var t = document.createElement('span'); t.className = 'hit-title'; t.textContent = p.title;
+      var m = document.createElement('span'); m.className = 'hit-meta';
+      m.textContent = (p.date || '') + ' · #' + p.id;
+      var s = document.createElement('span'); s.className = 'hit-snippet';
+      s.textContent = (p.text || '').slice(0, 120);
+      a.appendChild(t); a.appendChild(m); a.appendChild(s);
+      box.appendChild(a);
+    });
+    box.hidden = false;
+  }
+  input.addEventListener('input', function () {
+    clearTimeout(timer); timer = setTimeout(function () { run(input.value); }, 150);
+  });
+})();
+"""
+
+
+def render_page(
+    title: str,
+    description: str,
+    body: str,
+    site_url: str,
+    channel: str,
+    *,
+    active: str = "home",
+    og_image: str = "",
+    search: bool = False,
+    index_path: str = "search-index.json",
+    hide_on_search: str = "",
+    body_attrs: str = "",
+    canonical_path: str = "/",
+) -> str:
+    """渲染完整 HTML 页面，含深色模式、OG 卡片与可选的纯前端搜索。"""
     esc = lambda s: html.escape(s, quote=True)
+    desc = description or f"{title} · Telegram 频道静态镜像"
+    page_url = site_url.rstrip("/") + canonical_path
+    og = f'<meta property="og:image" content="{esc(og_image)}">\n' if og_image else ""
+    tw = f'<meta name="twitter:image" content="{esc(og_image)}">\n' if og_image else ""
+    search_html = ""
+    if search:
+        search_html = (
+            '<section class="search-panel">'
+            '<input id="q" class="search-input" type="search" placeholder="搜索文章标题或正文…" '
+            'aria-label="搜索文章" autocomplete="off">'
+            '<div id="search-meta" class="search-meta"></div>'
+            '<div id="search-hits" hidden></div>'
+            '</section>'
+        )
+    js = f'<script>{SEARCH_JS}</script>' if search else ""
+    attrs = f' {body_attrs.strip()}' if body_attrs.strip() else ""
+    nav_items = [
+        ("home", "首页", f"{site_url}/"),
+        ("archive", "全部归档", f"{site_url}/archive/"),
+        ("rss", "RSS", f"{site_url}/rss.xml"),
+        ("tg", "Telegram", f"https://t.me/{channel}"),
+    ]
+    nav_parts = []
+    for key, label, url in nav_items:
+        cls = ' class="active"' if key == active else ""
+        ext = ' target="_blank" rel="noopener"' if key == "tg" else ""
+        nav_parts.append(f'<a href="{esc(url)}"{cls}{ext}>{label}</a>')
+    nav = "".join(nav_parts)
     return f"""<!DOCTYPE html>
 <html lang="zh-cn">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f4f1ec">
+<meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#191817" media="(prefers-color-scheme: dark)">
 <title>{esc(title)}</title>
-<meta name="description" content="{esc(description)}">
-<link rel="canonical" href="{esc(site_url)}/">
+<meta name="description" content="{esc(desc)}">
+<meta property="og:type" content="website">
+<meta property="og:title" content="{esc(title)}">
+<meta property="og:description" content="{esc(desc)}">
+<meta property="og:url" content="{esc(page_url)}">
+{og}<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{esc(title)}">
+<meta name="twitter:description" content="{esc(desc)}">
+{tw}<link rel="canonical" href="{esc(page_url)}">
 <link rel="alternate" type="application/rss+xml" title="{esc(title)}" href="{esc(site_url)}/rss.xml">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>📡</text></svg>">
 <style>{STYLE}</style>
 </head>
-<body>
+<body{attrs}>
 <div id="wrapper">
 <header>
   <h1><a href="{esc(site_url)}/" style="color:inherit">{esc(title)}</a></h1>
-  <p class="site-desc">{esc(description)} · <a href="https://t.me/{esc(channel)}" target="_blank" rel="noopener">Telegram</a> · <a href="{esc(site_url)}/rss.xml">RSS</a></p>
+  {f'<p class="site-desc">{esc(description)}</p>' if description else ''}
+  <nav class="site-nav">{nav}</nav>
 </header>
+{search_html}
 <main>
 {body}
 </main>
 <footer>Powered by tg-static-mirror · 生成时间 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</footer>
 </div>
+{js}
 </body>
 </html>
 """
 
 
+def render_photos(post: dict) -> str:
+    """渲染图片：首图 eager + 高优先级，点击用原生 popover 灯箱放大。"""
+    esc = lambda s: html.escape(s, quote=True)
+    out = []
+    for idx, url in enumerate(post["photos"]):
+        u = esc(url)
+        popover_id = f"lb-{post['id']}-{idx}"
+        loading = 'loading="eager" fetchpriority="high"' if idx == 0 else 'loading="lazy"'
+        out.append(
+            f'<button class="photo-btn" type="button" popovertarget="{popover_id}" '
+            f'popovertargetaction="show" aria-label="点击查看大图">'
+            f'<img src="{u}" alt="{esc(post_title(post))}" {loading}></button>'
+            f'<div id="{popover_id}" class="lightbox" popover>'
+            f'<button class="lb-close" type="button" popovertarget="{popover_id}" '
+            f'popovertargetaction="hide" aria-label="关闭">✕</button>'
+            f'<img src="{u}" alt="{esc(post_title(post))}"></div>'
+        )
+    return "".join(out)
+
+
 def render_post_content(post: dict) -> str:
-    photos = "".join(f'<img src="{html.escape(p, quote=True)}" alt="" loading="lazy">' for p in post["photos"])
-    return post["content"] + photos
+    return post["content"] + render_photos(post)
 
 
 def render_item(post: dict, site_url: str) -> str:
-    t = format_post_time(post["datetime"])
+    date_label, clock, full = format_post_time(post["datetime"])
+    time_label = f'{date_label} <span class="t-clock">{clock}</span>' if clock else date_label
     return (
         f'<article class="item" id="post-{post["id"]}">'
-        f'<div class="time-box"><div class="time">'
-        f'<a href="{site_url}/posts/{post["id"]}.html" title="{html.escape(post["datetime"], quote=True)}">{html.escape(t)}</a>'
-        f'</div></div>'
+        f'<div class="time-box"><time datetime="{html.escape(post["datetime"], quote=True)}" '
+        f'title="{html.escape(full, quote=True)}">{time_label}</time></div>'
         f'<div class="text-box content">{render_post_content(post)}'
         f'<div class="post-nav"><a href="{site_url}/posts/{post["id"]}.html">#{post["id"]}</a> · '
-        f'<a href="{html.escape(post["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文</a></div>'
-        f'</div></article>'
+        f'<a href="{html.escape(post["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文</a>'
+        f'</div></div></article>'
     )
+
+
+def page_url(page_no: int, site_url: str) -> str:
+    """第 1 页为站点根，其余为 /page/<n>/。"""
+    return f"{site_url}/" if page_no == 1 else f"{site_url}/page/{page_no}/"
+
+
+def render_pagination(page_no: int, total_pages: int, total_posts: int, site_url: str) -> str:
+    """生成分页导航条：上一页 / 页码 / 下一页 + 归档入口。"""
+    if total_pages <= 1:
+        return ""
+    esc = lambda s: html.escape(s, quote=True)
+    prev_href = page_url(page_no - 1, site_url) if page_no > 1 else ""
+    next_href = page_url(page_no + 1, site_url) if page_no < total_pages else ""
+    prev_el = (f'<a class="pg-btn" href="{esc(prev_href)}">← 上一页</a>' if prev_href
+               else '<span class="pg-btn disabled">← 上一页</span>')
+    next_el = (f'<a class="pg-btn" href="{esc(next_href)}">下一页 →</a>' if next_href
+               else '<span class="pg-btn disabled">下一页 →</span>')
+
+    # 页码窗口：总页数不多时全列，否则显示首尾页与当前页附近
+    if total_pages <= 9:
+        nums = list(range(1, total_pages + 1))
+    else:
+        keep = {1, total_pages, page_no - 1, page_no, page_no + 1}
+        nums = sorted(n for n in keep if 1 <= n <= total_pages)
+    parts = []
+    last = 0
+    for n in nums:
+        if last and n - last > 1:
+            parts.append('<span class="pg-dots">…</span>')
+        cls = ' class="pg-num cur"' if n == page_no else ' class="pg-num"'
+        parts.append(f'<a{cls} href="{esc(page_url(n, site_url))}">{n}</a>')
+        last = n
+
+    return (
+        f'<nav class="page-bar" id="page-bar" aria-label="文章分页">'
+        f'<p class="pg-info">第 {page_no} / {total_pages} 页 · 共 {total_posts} 篇文章</p>'
+        f'<div class="pg-links">{prev_el}{"".join(parts)}{next_el}</div>'
+        f'<a class="pg-archive" href="{esc(site_url)}/archive/">按月份浏览全部归档 →</a>'
+        f'</nav>'
+    )
+
+
+def render_list_page(
+    posts_page: list[dict],
+    page_no: int,
+    total_pages: int,
+    total_posts: int,
+    data: dict,
+    site_url: str,
+    og_image: str,
+) -> str:
+    """渲染首页/分页页：正文列表 + 分页导航 + 搜索。"""
+    items = "\n".join(render_item(p, site_url) for p in posts_page)
+    heading = f"最新 {len(posts_page)} 条" if page_no == 1 else f"第 {page_no} 页 · 更早的文章"
+    body = (
+        f'<div id="main-list">\n<p class="list-heading">{heading}</p>\n'
+        f'{items}\n</div>\n'
+        + render_pagination(page_no, total_pages, total_posts, site_url)
+    )
+    canonical_path = "/" if page_no == 1 else f"/page/{page_no}/"
+    title_suffix = "" if page_no == 1 else f" · 第 {page_no} 页"
+    return render_page(
+        data["title"] + title_suffix,
+        data["description"],
+        body,
+        site_url,
+        data["channel"],
+        active="home",
+        og_image=og_image,
+        search=True,
+        index_path="search-index.json" if page_no == 1 else "../../search-index.json",
+        hide_on_search="main-list,page-bar",
+        body_attrs='data-index="{idx}" data-hide-on-search="main-list,page-bar"'.format(
+            idx="search-index.json" if page_no == 1 else "../../search-index.json"
+        ),
+        canonical_path=canonical_path,
+    )
+
+
+def render_archive(data: dict, site_url: str) -> str:
+    """按月份分组的全量归档页。"""
+    esc = lambda s: html.escape(s, quote=True)
+    groups: dict[str, list[dict]] = {}
+    for p in data["posts"]:
+        groups.setdefault(post_month(p["datetime"]), []).append(p)
+
+    parts = [f'<p class="list-heading">共 {len(data["posts"])} 篇文章 · {len(groups)} 个月份</p>']
+    for month in sorted(groups.keys(), reverse=True):
+        parts.append(f'<section class="archive-month"><h2>{esc(month)}</h2>')
+        for p in groups[month]:
+            date_label, clock, _ = format_post_time(p["datetime"])
+            day = date_label[-5:] if len(date_label) >= 5 else date_label
+            title = esc(post_title(p))
+            parts.append(
+                f'<div class="archive-row"><span class="day">{esc(day)} {esc(clock)}</span>'
+                f'<a href="{site_url}/posts/{p["id"]}.html">{title}</a>'
+                f'<span class="anon">#{p["id"]}</span></div>'
+            )
+        parts.append("</section>")
+    return '<div id="archive-list">\n' + "\n".join(parts) + "\n</div>"
 
 
 def render_rss(data: dict, site_url: str) -> str:
@@ -229,7 +600,7 @@ def render_rss(data: dict, site_url: str) -> str:
         pub = p["datetime"] or datetime.now(timezone.utc).isoformat()
         items.append(
             "    <item>\n"
-            f"      <title>{esc(p['text'].splitlines()[0][:120] if p['text'] else '#' + p['id'])}</title>\n"
+            f"      <title>{esc(post_title(p))}</title>\n"
             f"      <link>{esc(p['url'])}</link>\n"
             f"      <guid>{esc(site_url)}/posts/{p['id']}.html</guid>\n"
             f"      <pubDate>{esc(pub)}</pubDate>\n"
@@ -240,9 +611,9 @@ def render_rss(data: dict, site_url: str) -> str:
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<rss version="2.0"><channel>\n'
         f"  <title>{esc(data['title'])}</title>\n"
-        f"  <description>{esc(data['description'])}</description>\n"
+        f"  <description>{esc(data['description'] or data['title'])}</description>\n"
         f"  <link>{esc(site_url)}/</link>\n"
-        f"  <language>zh-cn</language>\n"
+        "  <language>zh-cn</language>\n"
         + "\n".join(items)
         + "\n</channel></rss>\n"
     )
@@ -253,7 +624,7 @@ def render_feed_json(data: dict, site_url: str) -> str:
         {
             "id": f"{site_url}/posts/{p['id']}.html",
             "url": p["url"],
-            "title": p["text"].splitlines()[0][:120] if p["text"] else f"#{p['id']}",
+            "title": post_title(p),
             "content_html": p["content"],
             "date_published": p["datetime"],
         }
@@ -263,7 +634,7 @@ def render_feed_json(data: dict, site_url: str) -> str:
         {
             "version": "https://jsonfeed.org/version/1.1",
             "title": data["title"],
-            "description": data["description"],
+            "description": data["description"] or data["title"],
             "home_page_url": f"{site_url}/",
             "feed_url": f"{site_url}/feed.json",
             "items": items,
@@ -275,35 +646,99 @@ def render_feed_json(data: dict, site_url: str) -> str:
 
 def build_site(data: dict, out_dir: Path, site_url: str, domain: str) -> None:
     """原子构建：先写临时目录，成功后再整体替换 out_dir。"""
+    esc = lambda s: html.escape(s, quote=True)
+    posts = data["posts"]
+    og_image = next((p["photos"][0] for p in posts if p["photos"]), "")
     out_dir.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="tg-mirror-", dir=str(out_dir.parent)))
     try:
         (tmp / "posts").mkdir()
+        (tmp / "archive").mkdir()
+        (tmp / "page").mkdir()
         (tmp / ".nojekyll").write_text("", encoding="utf-8")
         if domain:
             (tmp / "CNAME").write_text(domain + "\n", encoding="utf-8")
 
-        items = "\n".join(render_item(p, site_url) for p in data["posts"])
-        (tmp / "index.html").write_text(
-            render_page(data["title"], data["description"], items, site_url, data["channel"]),
+        # 首页 + 全量分页：每页 HOME_PAGE_SIZE 条，URL 为 / 与 /page/<n>/
+        total_pages = max(1, (len(posts) + HOME_PAGE_SIZE - 1) // HOME_PAGE_SIZE)
+        for page_no in range(1, total_pages + 1):
+            start = (page_no - 1) * HOME_PAGE_SIZE
+            page_posts = posts[start:start + HOME_PAGE_SIZE]
+            page_html = render_list_page(
+                page_posts, page_no, total_pages, len(posts), data, site_url, og_image
+            )
+            target = tmp / "index.html" if page_no == 1 else tmp / "page" / str(page_no) / "index.html"
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(page_html, encoding="utf-8")
+
+        # 归档页：全量按月分组 + 搜索框
+        (tmp / "archive" / "index.html").write_text(
+            render_page(
+                "全部归档 · " + data["title"], data["description"],
+                render_archive(data, site_url), site_url, data["channel"],
+                active="archive", og_image=og_image, search=True,
+                index_path="../search-index.json", hide_on_search="archive-list",
+                body_attrs='data-index="../search-index.json" data-hide-on-search="archive-list"',
+            ),
             encoding="utf-8",
         )
-        for p in data["posts"]:
+
+        # 搜索索引：纯前端即时搜索
+        search_items = [
+            {
+                "id": p["id"],
+                "title": post_title(p),
+                "text": p["text"],
+                "date": format_post_time(p["datetime"])[0],
+                "href": f"{site_url}/posts/{p['id']}.html",
+            }
+            for p in posts
+        ]
+        (tmp / "search-index.json").write_text(
+            json.dumps({"updated": datetime.now(timezone.utc).isoformat(), "items": search_items},
+                       ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+        # 每篇文章独立页 + 上下篇导航
+        for idx, p in enumerate(posts):
+            newer = posts[idx - 1] if idx > 0 else None
+            older = posts[idx + 1] if idx + 1 < len(posts) else None
+            date_label, clock, full = format_post_time(p["datetime"])
+            pager_parts = []
+            if older:
+                pager_parts.append(
+                    f'<a class="prev" href="{site_url}/posts/{older["id"]}.html">'
+                    f'<span>← 更早一条</span>{esc(post_title(older))}</a>'
+                )
+            if newer:
+                pager_parts.append(
+                    f'<a class="next" href="{site_url}/posts/{newer["id"]}.html">'
+                    f'<span>更新一条 →</span>{esc(post_title(newer))}</a>'
+                )
+            pager = f'<nav class="pager">{"".join(pager_parts)}</nav>' if pager_parts else ""
             body = (
+                f'<div class="post-header"><div class="time">'
+                f'<time datetime="{esc(p["datetime"])}">{esc(full or date_label)}</time>'
+                f'</div></div>'
                 f'<div class="text-box content">{render_post_content(p)}</div>'
                 f'<div class="post-nav"><a href="{site_url}/">← 返回首页</a> · '
-                f'<a href="{html.escape(p["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文</a></div>'
+                f'<a href="{html.escape(p["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文</a>'
+                f'</div>{pager}'
             )
             (tmp / "posts" / f"{p['id']}.html").write_text(
                 render_page(
-                    f"{p['text'].splitlines()[0][:80] if p['text'] else '#' + p['id']} | {data['title']}",
+                    f"{post_title(p)} | {data['title']}",
                     data["description"],
                     body,
                     site_url,
                     data["channel"],
+                    active="",
+                    og_image=p["photos"][0] if p["photos"] else og_image,
                 ),
                 encoding="utf-8",
             )
+
         (tmp / "rss.xml").write_text(render_rss(data, site_url), encoding="utf-8")
         (tmp / "feed.json").write_text(render_feed_json(data, site_url), encoding="utf-8")
 
@@ -324,43 +759,149 @@ def build_site(data: dict, out_dir: Path, site_url: str, domain: str) -> None:
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def collect_data(
+    channel: str,
+    hosts: list[str],
+    timeout: int,
+    max_pages: int,
+    cache_dir: Path,
+    local_pages: list[str],
+) -> tuple[dict, str]:
+    """抓第一页并按 before 翻抓全量历史；有缓存且无新消息时跳过翻抓。返回 (data, 首页原始HTML)。"""
+    posts_cache = cache_dir / "posts.json"
+    cached = {}
+    if posts_cache.exists():
+        try:
+            cached = json.loads(posts_cache.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
+            cached = {}
+
+    # 离线模式：按传入的本地页面顺序依次解析
+    if local_pages:
+        all_posts = {}
+        title, description = channel, ""
+        for page in local_pages:
+            raw = Path(page).read_text(encoding="utf-8")
+            parsed = parse_channel(raw, channel)
+            title = parsed["title"] or title
+            description = parsed["description"] or description
+            for p in parsed["posts"]:
+                all_posts[p["id"]] = p
+        posts = sorted(all_posts.values(), key=lambda x: int(x["id"]), reverse=True)
+        return (
+            {"channel": channel, "title": title, "description": description, "posts": posts},
+            Path(local_pages[0]).read_text(encoding="utf-8"),
+        )
+
+    first_html, _ = fetch_source(channel, hosts, timeout)
+    first = parse_channel(first_html, channel)
+    title = first["title"] or cached.get("title") or channel
+    description = first["description"] or cached.get("description") or ""
+
+    merged = {p["id"]: p for p in cached.get("posts", [])}
+    first_ids = {p["id"] for p in first["posts"]}
+    for p in first["posts"]:
+        merged[p["id"]] = p
+
+    cached_ids = {p["id"] for p in cached.get("posts", [])}
+    has_new = bool(first_ids - cached_ids)
+    # 上次未完整翻到尽头时，下个周期继续补抓，避免永久停在半途
+    need_scan = (not cached.get("posts")) or (not cached.get("scan_complete")) or has_new
+    complete = bool(cached.get("scan_complete"))
+
+    if need_scan:
+        before = first["next_before"]
+        seen_before = set()
+        pages = 1
+        complete = not before
+        while before and before not in seen_before and pages < max_pages:
+            seen_before.add(before)
+            try:
+                raw, _ = fetch_source(channel, hosts, timeout, before=before)
+            except RuntimeError as exc:
+                print(f"[warn] 翻抓 before={before} 失败，保留已抓取内容: {exc}", file=sys.stderr)
+                break
+            parsed = parse_channel(raw, channel)
+            for p in parsed["posts"]:
+                merged[p["id"]] = p
+            pages += 1
+            before = parsed["next_before"]
+            if not before:
+                complete = True
+                break
+        print(f"[info] 翻抓完成，共请求 {pages} 页，累计 {len(merged)} 条，完整={complete}")
+
+    posts = sorted(merged.values(), key=lambda x: int(x["id"]), reverse=True)
+    return (
+        {"channel": channel, "title": title, "description": description,
+         "scan_complete": complete, "posts": posts},
+        first_html,
+    )
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Telegram 频道静态镜像生成器")
     ap.add_argument("--channel", default=os.environ.get("CHANNEL", "ixicxx"))
     ap.add_argument("--site-url", default=os.environ.get("SITE_URL", "https://tg.ixic.eu.org"))
     ap.add_argument("--domain", default=os.environ.get("DOMAIN", "tg.ixic.eu.org"),
-                    help="写入 site/CNAME 的自定义域名，留空则不生成 CNAME")
-    ap.add_argument("--out", default=os.environ.get("OUT_DIR", "site"))
-    ap.add_argument("--source", default="", help="本地 HTML 文件路径（离线自测用）")
-    ap.add_argument("--cache", default=os.environ.get("CACHE_FILE", "cache/last_good.html"))
+                    help="写入 CNAME 的自定义域名，留空则不生成 CNAME")
+    ap.add_argument("--out", default=os.environ.get("OUT_DIR", "docs"))
+    ap.add_argument("--source", default="", help="本地 HTML 文件路径（离线自测用，第一页）")
+    ap.add_argument("--pages", nargs="*", default=[], help="离线自测的后续分页 HTML 文件")
+    ap.add_argument("--cache", default=os.environ.get("CACHE_DIR", "cache"),
+                    help="缓存目录，保存 posts.json 与 last_good.html")
     ap.add_argument("--timeout", type=int, default=20)
+    ap.add_argument("--max-pages", type=int, default=25, help="全量翻抓最大页数（每页约 20 条）")
     args = ap.parse_args()
 
+    cache_dir = Path(args.cache)
     try:
         if args.source:
-            raw = Path(args.source).read_text(encoding="utf-8")
-            source_label = args.source
+            data, first_html = collect_data(
+                args.channel, DEFAULT_HOSTS, args.timeout, args.max_pages,
+                cache_dir, [args.source] + args.pages,
+            )
+            source_label = "本地夹具 " + args.source
         else:
             try:
-                raw, source_label = fetch_source(args.channel, DEFAULT_HOSTS, args.timeout)
+                data, first_html = collect_data(
+                    args.channel, DEFAULT_HOSTS, args.timeout, args.max_pages,
+                    cache_dir, [],
+                )
+                source_label = "在线抓取"
             except RuntimeError as exc:
-                cache_file = Path(args.cache)
-                if cache_file.exists():
+                posts_cache = cache_dir / "posts.json"
+                html_cache = cache_dir / "last_good.html"
+                if posts_cache.exists():
+                    cached = json.loads(posts_cache.read_text(encoding="utf-8"))
+                    print(f"[warn] 在线抓取失败，使用全量快照重建: {exc}", file=sys.stderr)
+                    data = {
+                        "channel": args.channel,
+                        "title": cached.get("title") or args.channel,
+                        "description": cached.get("description") or "",
+                        "posts": cached.get("posts", []),
+                    }
+                    first_html = html_cache.read_text(encoding="utf-8") if html_cache.exists() else ""
+                    source_label = str(posts_cache)
+                elif html_cache.exists():
                     print(f"[warn] 在线抓取失败，使用上次成功快照重建: {exc}", file=sys.stderr)
-                    raw = cache_file.read_text(encoding="utf-8")
-                    source_label = str(cache_file)
+                    first_html = html_cache.read_text(encoding="utf-8")
+                    data = parse_channel(first_html, args.channel)
+                    source_label = str(html_cache)
                 else:
                     raise
 
-        data = parse_channel(raw, args.channel)
         if not data["posts"]:
             raise RuntimeError(f"解析到 0 条有效消息（来源 {source_label}），拒绝覆盖站点")
 
         build_site(data, Path(args.out), args.site_url.rstrip("/"), args.domain)
-        if not args.source:
-            cache_file = Path(args.cache)
-            cache_file.parent.mkdir(parents=True, exist_ok=True)
-            cache_file.write_text(raw, encoding="utf-8")
+        if not args.source and data["posts"]:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            (cache_dir / "posts.json").write_text(
+                json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
+            if first_html:
+                (cache_dir / "last_good.html").write_text(first_html, encoding="utf-8")
         print(f"OK: 来源 {source_label}，生成 {len(data['posts'])} 条消息 -> {args.out}")
         return 0
     except Exception as exc:
