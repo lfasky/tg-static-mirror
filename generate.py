@@ -17,6 +17,7 @@
 """
 
 import argparse
+import hashlib
 import html
 import json
 import os
@@ -27,6 +28,7 @@ import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -156,6 +158,87 @@ def fetch_source(channel: str, hosts: list[str], timeout: int, before: str = "")
     raise RuntimeError("所有 Telegram 前端抓取失败 -> " + "; ".join(errors))
 
 
+MEDIA_EXT = {
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/png": ".png",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "image/avif": ".avif",
+}
+MAX_MEDIA_BYTES = 20 * 1024 * 1024
+
+
+def media_key(url: str) -> str:
+    """图片 URL 的稳定哈希，用作本地文件名。"""
+    return hashlib.sha1(url.encode("utf-8")).hexdigest()[:16]
+
+
+def _media_candidates(url: str) -> list[str]:
+    """Telegram 的 cdn1..cdn5.telesco.pe 指向同一批文件，单节点失败可轮换。"""
+    out = [url]
+    m = re.match(r"^(https?://)cdn\d+(\.telesco\.pe/.*)$", url)
+    if m:
+        for n in range(1, 6):
+            alt = f"{m.group(1)}cdn{n}{m.group(2)}"
+            if alt != url:
+                out.append(alt)
+    return out
+
+
+def _fetch_one_media(url: str, media_dir: Path, timeout: int) -> tuple[str, str]:
+    """下载单张 Telegram CDN 图片；已缓存则直接复用，失败返回空字符串。"""
+    key = media_key(url)
+    for existing in media_dir.glob(key + ".*"):
+        if existing.stat().st_size > 0:
+            return url, f"/media/{existing.name}"
+    last_err = "未知错误"
+    for candidate in _media_candidates(url):
+        try:
+            req = urllib.request.Request(
+                candidate,
+                headers={
+                    "User-Agent": USER_AGENT,
+                    "Referer": "https://t.me/",
+                    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+                },
+            )
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                ctype = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+                ext = MEDIA_EXT.get(ctype)
+                if not ext:
+                    raise RuntimeError(f"非图片响应 Content-Type={ctype or '空'}")
+                data = resp.read(MAX_MEDIA_BYTES + 1)
+            if not data or len(data) > MAX_MEDIA_BYTES:
+                raise RuntimeError(f"图片大小异常: {len(data)} bytes")
+            target = media_dir / (key + ext)
+            tmp = target.with_suffix(target.suffix + ".part")
+            tmp.write_bytes(data)
+            tmp.replace(target)
+            return url, f"/media/{target.name}"
+        except Exception as exc:
+            last_err = f"{candidate.split('/')[2]}: {exc}"
+    print(f"[warn] 图片本地化失败，保留原始链接 {url[:80]}...: {last_err}", file=sys.stderr)
+    return url, ""
+
+
+def download_media(urls: list[str], media_dir: Path, timeout: int = 25) -> dict[str, str]:
+    """并发下载图片到 media_dir，返回 {原始URL: 本地路径}；失败的 URL 不进映射。"""
+    unique = sorted(set(u for u in urls if u.startswith(("http://", "https://"))))
+    if not unique:
+        return {}
+    media_dir.mkdir(parents=True, exist_ok=True)
+    mapping: dict[str, str] = {}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        futures = [pool.submit(_fetch_one_media, u, media_dir, timeout) for u in unique]
+        for future in as_completed(futures):
+            url, local = future.result()
+            if local:
+                mapping[url] = local
+    print(f"[info] 图片本地化: {len(mapping)}/{len(unique)} 成功 -> {media_dir}")
+    return mapping
+
+
 def format_post_time(dt: str) -> tuple[str, str, str]:
     """把 ISO 时间转成 (日期标签, 时刻, 完整标题)，时区 Asia/Shanghai。"""
     if not dt:
@@ -250,7 +333,7 @@ a:hover { color:var(--accent); text-decoration:underline; text-underline-offset:
   padding:10px 12px; border-radius:6px; overflow-x:auto; font-size:.86rem; }
 .photo-btn { display:block; width:100%; padding:0; margin:12px 0; border:0;
   background:none; cursor:zoom-in; border-radius:8px; overflow:hidden; }
-.photo-btn img { width:100%; margin:0; aspect-ratio:4/3; object-fit:cover;
+.photo-btn img { width:100%; margin:0; aspect-ratio:4/3; object-fit:contain;
   background:var(--card); transition:transform .2s ease; }
 .photo-btn:hover img { transform:scale(1.015); }
 .lightbox { padding:0; border:0; background:transparent; max-width:96vw; max-height:94vh;
@@ -644,11 +727,16 @@ def render_feed_json(data: dict, site_url: str) -> str:
     )
 
 
-def build_site(data: dict, out_dir: Path, site_url: str, domain: str) -> None:
+def build_site(
+    data: dict,
+    out_dir: Path,
+    site_url: str,
+    domain: str,
+    local_media: bool = True,
+) -> None:
     """原子构建：先写临时目录，成功后再整体替换 out_dir。"""
     esc = lambda s: html.escape(s, quote=True)
     posts = data["posts"]
-    og_image = next((p["photos"][0] for p in posts if p["photos"]), "")
     out_dir.parent.mkdir(parents=True, exist_ok=True)
     tmp = Path(tempfile.mkdtemp(prefix="tg-mirror-", dir=str(out_dir.parent)))
     try:
@@ -658,6 +746,24 @@ def build_site(data: dict, out_dir: Path, site_url: str, domain: str) -> None:
         (tmp / ".nojekyll").write_text("", encoding="utf-8")
         if domain:
             (tmp / "CNAME").write_text(domain + "\n", encoding="utf-8")
+
+        # 图片本地化：复用上次构建的 media，只下载新增图片；解决移动端访问 Telegram CDN 被阻断
+        if local_media:
+            old_media = out_dir / "media"
+            if old_media.is_dir():
+                shutil.copytree(old_media, tmp / "media", dirs_exist_ok=True)
+            all_urls = [u for p in posts for u in p["photos"]]
+            media_map = download_media(all_urls, tmp / "media")
+            if media_map:
+                data = dict(data)
+                data["posts"] = [
+                    dict(p, photos=[media_map.get(u, u) for u in p["photos"]])
+                    for p in posts
+                ]
+                posts = data["posts"]
+        og_image = next((p["photos"][0] for p in posts if p["photos"]), "")
+        if og_image.startswith("/"):
+            og_image = site_url + og_image
 
         # 首页 + 全量分页：每页 HOME_PAGE_SIZE 条，URL 为 / 与 /page/<n>/
         total_pages = max(1, (len(posts) + HOME_PAGE_SIZE - 1) // HOME_PAGE_SIZE)
@@ -852,6 +958,8 @@ def main() -> int:
                     help="缓存目录，保存 posts.json 与 last_good.html")
     ap.add_argument("--timeout", type=int, default=20)
     ap.add_argument("--max-pages", type=int, default=25, help="全量翻抓最大页数（每页约 20 条）")
+    ap.add_argument("--no-media", action="store_true", help="跳过图片本地化，保留 Telegram CDN 链接")
+    ap.add_argument("--media", action="store_true", help="离线夹具模式也强制下载图片")
     args = ap.parse_args()
 
     cache_dir = Path(args.cache)
@@ -894,7 +1002,12 @@ def main() -> int:
         if not data["posts"]:
             raise RuntimeError(f"解析到 0 条有效消息（来源 {source_label}），拒绝覆盖站点")
 
-        build_site(data, Path(args.out), args.site_url.rstrip("/"), args.domain)
+        # 在线模式默认本地化图片；离线夹具默认跳过联网，除非显式 --media
+        local_media = (not args.no_media) and (not args.source or args.media)
+        build_site(
+            data, Path(args.out), args.site_url.rstrip("/"), args.domain,
+            local_media=local_media,
+        )
         if not args.source and data["posts"]:
             cache_dir.mkdir(parents=True, exist_ok=True)
             (cache_dir / "posts.json").write_text(
