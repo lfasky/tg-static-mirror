@@ -275,119 +275,213 @@ def post_title(post: dict) -> str:
 
 
 STYLE = """
+/* Apple HIG / apple.com 风格：SF 字体栈、克制留白、内容优先、无装饰性阴影 */
 :root {
-  --bg:#f4f1ec; --card:#faf8f5; --fg:#2b2825; --muted:#6f665d;
-  --accent:#b5651d; --accent-soft:#f3e5d6; --line:#e2dcd3;
-  --shadow:0 1px 2px rgba(43,40,37,.05);
+  color-scheme:light;
+  --bg:#ffffff; --bg-subtle:#f5f5f7; --fill:#f5f5f7; --fill-hover:#ebebef;
+  --fg:#1d1d1f; --fg-secondary:#6e6e73; --fg-tertiary:#86868b;
+  --link:#0066cc; --accent:#0071e3; --line:#d2d2d7; --line-soft:#e8e8ed;
+  --nav-bg:rgba(251,251,253,.82); --mark:#ffe8b3;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
-    --bg:#191817; --card:#22201e; --fg:#ebe6df; --muted:#a79e94;
-    --accent:#e09a55; --accent-soft:#332a21; --line:#35312c;
-    --shadow:0 1px 3px rgba(0,0,0,.35);
+  :root:not([data-theme="light"]) {
+    color-scheme:dark;
+    --bg:#000000; --bg-subtle:#161617; --fill:#1d1d1f; --fill-hover:#2c2c2e;
+    --fg:#f5f5f7; --fg-secondary:#a1a1a6; --fg-tertiary:#86868b;
+    --link:#2997ff; --accent:#2997ff; --line:#38383a; --line-soft:#2c2c2e;
+    --nav-bg:rgba(22,22,23,.82); --mark:#5c421d;
   }
+}
+:root[data-theme="dark"] {
+  color-scheme:dark;
+  --bg:#000000; --bg-subtle:#161617; --fill:#1d1d1f; --fill-hover:#2c2c2e;
+  --fg:#f5f5f7; --fg-secondary:#a1a1a6; --fg-tertiary:#86868b;
+  --link:#2997ff; --accent:#2997ff; --line:#38383a; --line-soft:#2c2c2e;
+  --nav-bg:rgba(22,22,23,.82); --mark:#5c421d;
 }
 * { box-sizing:border-box; }
 html { scroll-behavior:smooth; }
 body { margin:0; background:var(--bg); color:var(--fg);
-  font-family:Georgia,"Songti SC","Noto Serif CJK SC",serif; font-size:16px; line-height:1.85;
-  -webkit-font-smoothing:antialiased; }
-#wrapper { max-width:780px; margin:0 auto; padding:40px 22px 80px; }
-header { border-bottom:1px solid var(--line); padding-bottom:22px; margin-bottom:26px; }
-h1 { font-size:2rem; margin:0 0 6px; letter-spacing:.02em; line-height:1.3; }
-.site-desc { color:var(--muted); font-size:.92rem; margin:0 0 14px; }
-.site-nav { display:flex; flex-wrap:wrap; gap:8px 18px; font-size:.9rem; }
-.site-nav a { color:var(--muted); padding:3px 0; }
-.site-nav a.active { color:var(--accent); font-weight:600; }
-a { color:var(--accent); text-decoration:none; }
-p a, li a, blockquote a { text-decoration:underline; text-underline-offset:3px; text-decoration-thickness:1px; }
-a:hover { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
-.search-panel { margin:0 0 28px; }
-.search-input { width:100%; padding:11px 14px; font:inherit; font-size:.95rem;
-  color:var(--fg); background:var(--card); border:1px solid var(--line);
-  border-radius:8px; outline:none; box-shadow:var(--shadow); }
-.search-input:focus { border-color:var(--accent); }
-.search-meta { font-size:.82rem; color:var(--muted); margin:8px 2px 0; }
-#search-hits { margin-top:14px; border-top:1px solid var(--line); }
-.hit { display:block; padding:10px 2px; border-bottom:1px solid var(--line); }
-.hit-title { display:block; font-size:.96rem; color:var(--fg); }
-.hit-title:hover { color:var(--accent); }
-.hit-meta { font-size:.78rem; color:var(--muted); }
-.hit-snippet { display:block; font-size:.84rem; color:var(--muted); margin-top:2px; }
-.list-heading { font-size:.84rem; color:var(--muted); letter-spacing:.04em;
-  margin:0 0 10px; text-transform:uppercase; }
-.item { display:grid; grid-template-columns:132px 1fr; gap:18px;
-  padding:22px 0; border-bottom:1px solid var(--line); }
-.time-box { position:relative; color:var(--muted); font-size:.78rem; padding-top:3px; line-height:1.5; }
-.time-box::after { content:""; position:absolute; right:-9px; top:9px;
-  width:6px; height:6px; border-radius:50%; background:var(--accent); }
-.time-box time { display:flex; flex-direction:column; color:var(--muted); }
-.time-box .t-clock { font-size:.95rem; color:var(--fg); font-weight:600; }
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  font-size:17px; line-height:1.58; -webkit-font-smoothing:antialiased; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+a { color:var(--link); text-decoration:none; }
+a:hover { text-decoration:underline; }
+p a, li a, blockquote a { text-decoration:underline; text-underline-offset:3px; }
+#wrapper { max-width:980px; margin:0 auto; padding:0 22px 80px; }
+
+/* 全局导航条：apple.com 44px 磨砂栏 */
+.global-nav { position:sticky; top:0; z-index:30;
+  background:var(--nav-bg); backdrop-filter:saturate(180%) blur(20px);
+  -webkit-backdrop-filter:saturate(180%) blur(20px); border-bottom:1px solid var(--line-soft); }
+.global-nav-inner { max-width:980px; margin:0 auto; height:44px; padding:0 22px;
+  display:flex; align-items:center; justify-content:space-between; gap:24px; }
+.global-nav a { font-size:12px; color:var(--fg-secondary); white-space:nowrap; }
+.global-nav a:hover, .global-nav a.active { color:var(--fg); text-decoration:none; }
+.site-nav { display:flex; align-items:center; gap:26px; }
+
+/* 页面头部：大标题 + 简介 + Apple 分段控件 */
+.page-head { padding:56px 0 36px; border-bottom:1px solid var(--line-soft); }
+.brand-row { display:flex; align-items:center; justify-content:space-between; gap:16px; }
+h1 { font-size:32px; font-weight:600; letter-spacing:-.022em; line-height:1.15; margin:0; }
+h1 a { color:var(--fg); }
+h1 a:hover { text-decoration:none; }
+.site-desc { color:var(--fg-secondary); font-size:17px; margin:10px 0 0; }
+.site-stat { font-size:13px; color:var(--fg-tertiary); margin-right:14px; white-space:nowrap; }
+.header-actions { display:flex; align-items:center; gap:10px; }
+.segmented { display:inline-flex; background:var(--fill); border-radius:9px; padding:2px; }
+.segmented button { font:inherit; min-height:30px; padding:0 12px; border:0; border-radius:7px;
+  background:transparent; color:var(--fg); font-size:12px; cursor:pointer; }
+.segmented button[aria-pressed="true"] { background:var(--bg); box-shadow:0 1px 3px rgba(0,0,0,.12); }
+.segmented button:hover:not([aria-pressed="true"]) { color:var(--fg-secondary); }
+
+/* 搜索：iOS 风格圆角输入框 */
+.search-panel { margin:32px 0 12px; }
+.search-wrap { position:relative; display:flex; align-items:center; }
+.search-icon { position:absolute; left:14px; color:var(--fg-tertiary); font-size:1.05rem; pointer-events:none; }
+.search-input { width:100%; min-height:44px; padding:10px 68px 10px 40px; font:inherit; font-size:15px;
+  color:var(--fg); background:var(--fill); border:1px solid transparent;
+  border-radius:12px; outline:none; transition:background .16s,border-color .16s,box-shadow .16s; }
+.search-input::placeholder { color:var(--fg-tertiary); }
+.search-input:focus { background:var(--bg); border-color:var(--accent);
+  box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
+.search-kbd { position:absolute; right:13px; font-size:11px; color:var(--fg-tertiary);
+  border:1px solid var(--line); border-radius:4px; padding:1px 6px; pointer-events:none; }
+.search-clear { position:absolute; right:40px; width:26px; height:26px; border:0; border-radius:50%;
+  background:var(--fg-tertiary); color:var(--bg); cursor:pointer; font-size:.72rem; line-height:26px; }
+.search-meta { font-size:13px; color:var(--fg-secondary); margin:8px 2px 0; }
+#search-hits { margin-top:12px; border-top:1px solid var(--line-soft); }
+.hit { display:block; padding:14px 12px; border-bottom:1px solid var(--line-soft); }
+.hit:hover { background:var(--bg-subtle); text-decoration:none; }
+.hit-title { display:block; font-size:16px; font-weight:500; color:var(--fg); }
+.hit:hover .hit-title { color:var(--link); }
+.hit-meta { font-size:12px; color:var(--fg-tertiary); }
+.hit-snippet { display:block; font-size:14px; color:var(--fg-secondary); margin-top:3px; }
+mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; }
+
+/* 内容列表：极细分隔线 + 充足留白，无卡片阴影 */
+.list-heading { font-size:21px; font-weight:600; letter-spacing:-.018em;
+  margin:44px 0 8px; display:flex; flex-wrap:wrap; gap:12px; align-items:baseline; }
+.list-heading .count-chip { font-size:13px; font-weight:400; color:var(--fg-tertiary); letter-spacing:0; }
+.item { display:grid; grid-template-columns:150px 1fr; gap:28px;
+  padding:32px 0; border-bottom:1px solid var(--line-soft); }
+.time-box { color:var(--fg-secondary); font-size:13px; line-height:1.45; font-variant-numeric:tabular-nums; }
+.time-box time { display:flex; flex-direction:column; color:var(--fg-secondary); }
+.time-box .t-clock { font-size:13px; color:var(--fg-tertiary); margin-top:3px; }
 .text-box { overflow-wrap:anywhere; min-width:0; }
-.text-box p { margin:0 0 10px; }
+.text-box p { margin:0 0 14px; }
 .text-box a { overflow-wrap:anywhere; }
-.text-box img { max-width:100%; height:auto; display:block; margin:12px 0; }
-.text-box blockquote { margin:10px 0; padding:2px 0 2px 12px;
-  border-left:3px solid var(--accent-soft); color:var(--muted); }
-.text-box pre { background:var(--card); border:1px solid var(--line);
-  padding:10px 12px; border-radius:6px; overflow-x:auto; font-size:.86rem; }
-.photo-btn { display:block; width:100%; padding:0; margin:12px 0; border:0;
-  background:none; cursor:zoom-in; border-radius:8px; overflow:hidden; }
-.photo-btn img { width:100%; margin:0; aspect-ratio:4/3; object-fit:contain;
-  background:var(--card); transition:transform .2s ease; }
-.photo-btn:hover img { transform:scale(1.015); }
-.lightbox { padding:0; border:0; background:transparent; max-width:96vw; max-height:94vh;
-  margin:auto; overflow:visible; }
-.lightbox::backdrop { background:rgba(12,11,10,.88); }
-.lightbox img { display:block; max-width:92vw; max-height:88vh;
-  width:auto; height:auto; object-fit:contain; border-radius:6px; }
-.lb-close { position:fixed; top:18px; right:22px; width:38px; height:38px;
-  border:0; border-radius:50%; background:rgba(255,255,255,.16); color:#fff;
-  font-size:1.2rem; cursor:pointer; line-height:38px; }
-.post-nav { margin-top:14px; font-size:.82rem; color:var(--muted); }
-.post-nav a { color:var(--muted); }
-.post-nav a:hover { color:var(--accent); }
-.page-bar { margin:28px 0 0; padding:18px 12px; text-align:center;
-  background:var(--card); border:1px solid var(--line); border-radius:10px; }
-.page-bar .pg-info { color:var(--muted); font-size:.84rem; margin:0 0 12px; }
-.pg-links { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:8px; }
-.pg-btn, .pg-num { display:inline-block; min-width:34px; padding:5px 11px;
-  border:1px solid var(--line); border-radius:6px; font-size:.86rem;
-  color:var(--fg); background:var(--bg); }
-.pg-btn:hover, .pg-num:hover { border-color:var(--accent); color:var(--accent); text-decoration:none; }
-.pg-num.cur { background:var(--accent); border-color:var(--accent); color:#fff; }
-.pg-btn.disabled { opacity:.4; pointer-events:none; }
-.pg-dots { color:var(--muted); padding:0 2px; }
-.page-bar .pg-archive { display:inline-block; margin-top:12px; font-size:.84rem; color:var(--muted); }
-.page-bar .pg-archive:hover { color:var(--accent); }
-.btn { display:inline-block; padding:8px 18px; border-radius:999px;
-  background:var(--accent); color:#fff; font-size:.9rem; }
-.btn:hover { color:#fff; text-decoration:none; opacity:.9; }
-.post-header { margin-bottom:20px; padding-bottom:14px; border-bottom:1px solid var(--line); }
-.post-header .time { font-size:.84rem; color:var(--muted); }
-.pager { display:grid; grid-template-columns:1fr 1fr; gap:12px;
-  margin:32px 0 0; padding-top:20px; border-top:1px solid var(--line); }
-.pager a { display:block; padding:12px 14px; background:var(--card);
-  border:1px solid var(--line); border-radius:8px; font-size:.88rem; }
-.pager a span { display:block; font-size:.76rem; color:var(--muted); margin-bottom:3px; }
+.text-box img { max-width:100%; height:auto; display:block; margin:20px 0; }
+.text-box blockquote { margin:16px 0; padding:2px 0 2px 14px;
+  border-left:2px solid var(--line); color:var(--fg-secondary); }
+.text-box pre { background:var(--bg-subtle); border-radius:10px;
+  padding:12px 14px; overflow-x:auto; font-size:14px; }
+.photo-btn { display:block; width:100%; padding:0; margin:20px 0; border:0;
+  background:var(--bg-subtle); cursor:zoom-in; border-radius:18px; overflow:hidden; }
+.photo-btn img { width:100%; height:auto; max-height:560px; margin:0; object-fit:contain;
+  display:block; border-radius:18px; }
+.post-nav { margin-top:18px; font-size:13px; color:var(--fg-tertiary);
+  display:flex; flex-wrap:wrap; gap:14px; align-items:center; }
+.post-nav a { color:var(--fg-tertiary); }
+.post-nav a:hover { color:var(--link); }
+.post-nav .id-chip { font-variant-numeric:tabular-nums; }
+
+/* 灯箱：全屏深色磨砂 + 44px 控制按钮（HIG 最小点击目标） */
+.lightbox { position:fixed; inset:0; padding:0; border:0; background:transparent;
+  width:100vw; height:100vh; max-width:100vw; max-height:100vh; margin:0; overflow:hidden;
+  display:flex; align-items:center; justify-content:center; }
+.lightbox[popover] { display:none; }
+.lightbox[popover]:popover-open { display:flex; }
+.lightbox::backdrop { background:rgba(0,0,0,.9); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); }
+.lb-img { display:block; max-width:92vw; max-height:86vh; width:auto; height:auto; object-fit:contain; }
+.lb-close, .lb-nav { position:fixed; border:0; border-radius:50%; background:rgba(255,255,255,.14);
+  color:#fff; cursor:pointer; font:inherit; transition:background .16s; }
+.lb-close:hover, .lb-nav:hover { background:rgba(255,255,255,.28); }
+.lb-close { top:20px; right:20px; width:44px; height:44px; font-size:1.1rem; line-height:44px; }
+.lb-nav { top:50%; transform:translateY(-50%); width:44px; height:44px; font-size:1.5rem; line-height:40px; }
+.lb-prev { left:20px; } .lb-next { right:20px; }
+.lb-nav[hidden] { display:none; }
+.lb-count { position:fixed; bottom:24px; left:50%; transform:translateX(-50%);
+  font-size:13px; color:rgba(255,255,255,.8); background:rgba(255,255,255,.12);
+  padding:4px 14px; border-radius:999px; }
+
+/* 分页：胶囊数字 + 极细顶线 */
+.page-bar { margin:44px 0 0; padding:28px 0 0; border-top:1px solid var(--line-soft); text-align:center; }
+.page-bar .pg-info { color:var(--fg-tertiary); font-size:13px; margin:0 0 16px; }
+.pg-links { display:flex; flex-wrap:wrap; justify-content:center; align-items:center; gap:6px; }
+.pg-btn, .pg-num { display:inline-flex; align-items:center; justify-content:center;
+  min-width:36px; height:36px; padding:0 13px; border:0; border-radius:980px;
+  font-size:14px; color:var(--fg-secondary); background:transparent; }
+.pg-btn:hover, .pg-num:hover { background:var(--fill); color:var(--fg); text-decoration:none; }
+.pg-num.cur, .pg-num.cur:hover { background:var(--accent); color:#fff; }
+.pg-btn.disabled { opacity:.35; pointer-events:none; }
+.pg-dots { color:var(--fg-tertiary); padding:0 4px; }
+.page-bar .pg-archive { display:inline-block; margin-top:18px; font-size:13px; color:var(--link); }
+.page-bar .pg-archive:hover { text-decoration:underline; }
+
+/* 独立文章页 */
+.post-header { margin:44px 0 8px; padding-bottom:24px; border-bottom:1px solid var(--line-soft); }
+.post-header .back-link { display:inline-block; font-size:14px; color:var(--link); margin-bottom:14px; }
+.post-header h2 { font-size:34px; font-weight:600; letter-spacing:-.022em; line-height:1.2; margin:0 0 12px; }
+.post-header .time { font-size:13px; color:var(--fg-tertiary); }
+.pager { display:grid; grid-template-columns:1fr 1fr; gap:16px;
+  margin:44px 0 0; padding-top:24px; border-top:1px solid var(--line-soft); }
+.pager a { display:block; padding:18px 20px; background:var(--bg-subtle);
+  border-radius:18px; font-size:15px; color:var(--fg); }
+.pager a:hover { background:var(--fill-hover); text-decoration:none; }
+.pager a span { display:block; font-size:12px; color:var(--fg-secondary); margin-bottom:4px; }
 .pager .next { text-align:right; }
-.archive-month { margin:0 0 28px; }
-.archive-month h2 { font-size:1.05rem; margin:0 0 8px; padding-bottom:6px;
-  border-bottom:1px solid var(--line); color:var(--accent); }
-.archive-row { display:flex; gap:14px; align-items:baseline; padding:7px 0;
-  border-bottom:1px dashed var(--line); font-size:.92rem; }
-.archive-row .day { color:var(--muted); font-size:.78rem; min-width:52px; }
-.archive-row .anon { margin-left:auto; color:var(--muted); font-size:.78rem; }
-footer { margin-top:56px; padding-top:18px; border-top:1px solid var(--line);
-  color:var(--muted); font-size:.8rem; text-align:center; }
+
+/* 归档页 */
+.month-nav { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 36px; }
+.month-nav a { font-size:13px; font-variant-numeric:tabular-nums; padding:6px 13px;
+  border-radius:980px; background:var(--bg-subtle); color:var(--fg-secondary); }
+.month-nav a:hover { background:var(--fill-hover); color:var(--fg); text-decoration:none; }
+.archive-month { margin:0 0 40px; scroll-margin-top:76px; }
+.archive-month h2 { font-size:24px; font-weight:600; letter-spacing:-.018em;
+  margin:0 0 8px; padding-bottom:10px; border-bottom:1px solid var(--line-soft); color:var(--fg); }
+.archive-row { display:flex; gap:16px; align-items:baseline; padding:10px 8px;
+  border-bottom:1px solid var(--line-soft); font-size:15px; }
+.archive-row:hover { background:var(--bg-subtle); }
+.archive-row .day { color:var(--fg-tertiary); font-size:13px; min-width:82px; font-variant-numeric:tabular-nums; }
+.archive-row .anon { margin-left:auto; color:var(--fg-tertiary); font-size:13px; }
+
+/* 页脚：apple.com 小字多列 */
+footer { margin-top:72px; padding:24px 0 40px; border-top:1px solid var(--line-soft);
+  color:var(--fg-tertiary); font-size:12px; line-height:1.6; }
+.footer-links { display:flex; flex-wrap:wrap; gap:8px 22px; margin-bottom:10px; }
+footer a { color:var(--fg-secondary); }
+footer a:hover { color:var(--fg); }
+
+.to-top { position:fixed; right:20px; bottom:22px; z-index:15; width:44px; height:44px;
+  padding:0; border:1px solid var(--line-soft); border-radius:50%; font:inherit; font-size:1.1rem;
+  color:var(--fg-secondary); background:var(--nav-bg); backdrop-filter:blur(12px);
+  opacity:0; pointer-events:none; transform:translateY(8px); transition:opacity .2s,transform .2s; }
+.to-top.show { opacity:1; pointer-events:auto; transform:translateY(0); }
+.to-top:hover { color:var(--fg); }
+
 @media (max-width:620px) {
-  #wrapper { padding:28px 16px 60px; }
-  .item { grid-template-columns:1fr; gap:6px; padding:18px 0; }
-  .time-box::after { display:none; }
-  .time-box time { flex-direction:row; gap:8px; align-items:center; }
-  .time-box .t-clock { font-size:.82rem; font-weight:600; }
-  h1 { font-size:1.55rem; }
+  #wrapper { padding:0 18px 60px; }
+  .global-nav-inner { padding:0 18px; gap:12px; }
+  .site-nav { gap:16px; }
+  .page-head { padding:36px 0 24px; }
+  h1 { font-size:28px; }
+  .site-desc { font-size:15px; }
+  .site-stat { display:none; }
+  .item { grid-template-columns:1fr; gap:8px; padding:24px 0; }
+  .time-box time { flex-direction:row; gap:8px; align-items:baseline; }
+  .time-box .t-clock { margin-top:0; }
+  .search-kbd { display:none; }
+  .search-input { padding-right:38px; }
+  .photo-btn, .photo-btn img { border-radius:14px; }
+  .photo-btn img { max-height:420px; }
+  .post-header h2 { font-size:26px; }
   .pager { grid-template-columns:1fr; }
+  .archive-row .day { min-width:68px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior:auto; }
+  *, *::before, *::after { transition-duration:.01ms !important; animation-duration:.01ms !important; }
 }
 """
 
@@ -397,25 +491,55 @@ SEARCH_JS = """
   var input = document.getElementById('q');
   var box = document.getElementById('search-hits');
   var meta = document.getElementById('search-meta');
-  var hideIds = (document.body.getAttribute('data-hide-on-search') || '').split(',');
+  var clearBtn = document.getElementById('search-clear');
+  var hideIds = (document.body.getAttribute('data-hide-on-search') || '').split(',').filter(Boolean);
   var indexUrl = document.body.getAttribute('data-index') || 'search-index.json';
-  var data = null, timer = null;
+  var data = null, timer = null, loading = false, pendingQ = '';
+  // 安全高亮：用 DOM 文本节点 + <mark> 构造，避免 innerHTML 注入
+  function appendHighlight(parent, text, q) {
+    var lower = text.toLocaleLowerCase();
+    var pos = 0, idx;
+    while ((idx = lower.indexOf(q, pos)) !== -1) {
+      if (idx > pos) parent.appendChild(document.createTextNode(text.slice(pos, idx)));
+      var mark = document.createElement('mark');
+      mark.textContent = text.slice(idx, idx + q.length);
+      parent.appendChild(mark);
+      pos = idx + q.length;
+    }
+    if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+  }
+  function snippet(text, q) {
+    var lower = text.toLocaleLowerCase();
+    var idx = lower.indexOf(q);
+    if (idx < 0) return text.slice(0, 120);
+    var start = Math.max(0, idx - 40);
+    var end = Math.min(text.length, idx + q.length + 80);
+    return (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
+  }
   function clearView() {
     box.hidden = true; box.textContent = '';
     hideIds.forEach(function (id) { var el = document.getElementById(id); if (el) el.hidden = false; });
     if (meta) meta.textContent = '';
+    if (clearBtn) clearBtn.hidden = true;
   }
   function run(q) {
     q = q.trim().toLocaleLowerCase();
     if (!q) { clearView(); return; }
-    if (!data) {
-      fetch(indexUrl).then(function (r) { return r.json(); }).then(function (j) {
-        data = j.items || [];
-        render(q);
-      }).catch(function () { if (meta) meta.textContent = '搜索索引加载失败'; });
-      return;
-    }
-    render(q);
+    if (clearBtn) clearBtn.hidden = false;
+    if (data) { render(q); return; }
+    if (loading) { pendingQ = q; return; }
+    loading = true;
+    if (meta) meta.textContent = '正在加载搜索索引…';
+    fetch(indexUrl).then(function (r) {
+      if (!r.ok) throw new Error('bad status');
+      return r.json();
+    }).then(function (j) {
+      data = j.items || []; loading = false;
+      render(pendingQ || q); pendingQ = '';
+    }).catch(function () {
+      loading = false;
+      if (meta) meta.textContent = '搜索索引加载失败，请刷新重试';
+    });
   }
   function render(q) {
     var hits = data.filter(function (p) {
@@ -423,30 +547,119 @@ SEARCH_JS = """
     });
     hideIds.forEach(function (id) { var el = document.getElementById(id); if (el) el.hidden = true; });
     box.textContent = '';
-    if (meta) meta.textContent = '找到 ' + hits.length + ' 条结果';
+    if (meta) meta.textContent = '找到 ' + hits.length + ' 条结果' + (hits.length > 100 ? '（显示前 100 条）' : '');
     if (!hits.length) {
       var empty = document.createElement('p');
-      empty.className = 'search-meta';
-      empty.textContent = '没有匹配的文章';
-      box.appendChild(empty);
-      box.hidden = false;
-      return;
+      empty.className = 'search-meta'; empty.textContent = '没有匹配的文章';
+      box.appendChild(empty); box.hidden = false; return;
     }
     hits.slice(0, 100).forEach(function (p) {
       var a = document.createElement('a');
       a.className = 'hit'; a.href = p.href;
-      var t = document.createElement('span'); t.className = 'hit-title'; t.textContent = p.title;
+      var t = document.createElement('span'); t.className = 'hit-title';
+      appendHighlight(t, p.title || ('#' + p.id), q);
       var m = document.createElement('span'); m.className = 'hit-meta';
       m.textContent = (p.date || '') + ' · #' + p.id;
       var s = document.createElement('span'); s.className = 'hit-snippet';
-      s.textContent = (p.text || '').slice(0, 120);
+      appendHighlight(s, snippet(p.text || '', q), q);
       a.appendChild(t); a.appendChild(m); a.appendChild(s);
       box.appendChild(a);
     });
     box.hidden = false;
   }
   input.addEventListener('input', function () {
-    clearTimeout(timer); timer = setTimeout(function () { run(input.value); }, 150);
+    clearTimeout(timer); timer = setTimeout(function () { run(input.value); }, 120);
+  });
+  if (clearBtn) clearBtn.addEventListener('click', function () {
+    input.value = ''; clearView(); input.focus();
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === '/' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      var tag = (document.activeElement && document.activeElement.tagName) || '';
+      if (tag !== 'INPUT' && tag !== 'TEXTAREA') { e.preventDefault(); input.focus(); }
+    } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault(); input.focus(); input.select();
+    } else if (e.key === 'Escape' && document.activeElement === input) {
+      input.value = ''; clearView(); input.blur();
+    }
+  });
+})();
+"""
+
+UI_JS = """
+(function () {
+  // 1. Apple HIG 分段控件：自动 / 浅色 / 深色，localStorage 持久化
+  var seg = document.getElementById('theme-seg');
+  function current() {
+    var v = null;
+    try { v = localStorage.getItem('ixic-theme'); } catch (e) {}
+    return (v === 'light' || v === 'dark') ? v : 'auto';
+  }
+  function applyTheme(mode) {
+    if (mode === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', mode);
+    try { localStorage.setItem('ixic-theme', mode); } catch (e) {}
+    if (seg) seg.querySelectorAll('button[data-mode]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-mode') === mode ? 'true' : 'false');
+    });
+  }
+  applyTheme(current());
+  if (seg) seg.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-mode]');
+    if (b) applyTheme(b.getAttribute('data-mode'));
+  });
+
+  // 2. 返回顶部按钮
+  var topBtn = document.getElementById('to-top');
+  if (topBtn) {
+    var onScroll = function () { topBtn.classList.toggle('show', window.scrollY > 400); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    topBtn.addEventListener('click', function () {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  // 3. 多图灯箱：按 post 分组，支持左右切换 / 键盘 / 点击背景关闭
+  var activePopover = null, activeBtns = [], activeIdx = 0;
+  function showAt(idx) {
+    if (!activePopover || !activeBtns.length) return;
+    activeIdx = (idx + activeBtns.length) % activeBtns.length;
+    var img = activePopover.querySelector('.lb-img');
+    var src = activeBtns[activeIdx].querySelector('img').getAttribute('src');
+    var alt = activeBtns[activeIdx].querySelector('img').getAttribute('alt') || '';
+    img.src = src; img.alt = alt;
+    var count = activePopover.querySelector('.lb-count');
+    if (count) count.textContent = activeBtns.length > 1 ? (activeIdx + 1) + ' / ' + activeBtns.length : '';
+    var prev = activePopover.querySelector('.lb-prev');
+    var next = activePopover.querySelector('.lb-next');
+    if (prev) prev.hidden = activeBtns.length < 2;
+    if (next) next.hidden = activeBtns.length < 2;
+  }
+  document.addEventListener('click', function (e) {
+    var trigger = e.target.closest('.photo-btn[data-lb]');
+    if (trigger && activePopover !== document.getElementById(trigger.getAttribute('data-lb'))) {
+      var id = trigger.getAttribute('data-lb');
+      activePopover = document.getElementById(id);
+      activeBtns = Array.prototype.slice.call(document.querySelectorAll('.photo-btn[data-lb="' + id + '"]'));
+      showAt(activeBtns.indexOf(trigger));
+      return;
+    }
+    var nav = e.target.closest('.lb-nav');
+    if (nav && activePopover) {
+      e.preventDefault();
+      showAt(activeIdx + (nav.classList.contains('lb-next') ? 1 : -1));
+      return;
+    }
+    // 点击图片外的空白区域关闭灯箱
+    if (e.target.classList && e.target.classList.contains('lightbox') && activePopover) {
+      activePopover.hidePopover();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); showAt(activeIdx - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); showAt(activeIdx + 1); }
   });
 })();
 """
@@ -466,6 +679,7 @@ def render_page(
     hide_on_search: str = "",
     body_attrs: str = "",
     canonical_path: str = "/",
+    stats: str = "",
 ) -> str:
     """渲染完整 HTML 页面，含深色模式、OG 卡片与可选的纯前端搜索。"""
     esc = lambda s: html.escape(s, quote=True)
@@ -476,14 +690,17 @@ def render_page(
     search_html = ""
     if search:
         search_html = (
-            '<section class="search-panel">'
+            '<section class="search-panel"><div class="search-wrap">'
+            '<span class="search-icon" aria-hidden="true">⌕</span>'
             '<input id="q" class="search-input" type="search" placeholder="搜索文章标题或正文…" '
             'aria-label="搜索文章" autocomplete="off">'
-            '<div id="search-meta" class="search-meta"></div>'
-            '<div id="search-hits" hidden></div>'
-            '</section>'
+            '<button id="search-clear" class="search-clear" type="button" aria-label="清空搜索" hidden>✕</button>'
+            '<kbd class="search-kbd" aria-hidden="true">/</kbd>'
+            '</div><div id="search-meta" class="search-meta" aria-live="polite"></div>'
+            '<div id="search-hits" hidden></div></section>'
         )
     js = f'<script>{SEARCH_JS}</script>' if search else ""
+    stats_html = f'<span class="site-stat">{esc(stats)}</span>' if stats else ""
     attrs = f' {body_attrs.strip()}' if body_attrs.strip() else ""
     nav_items = [
         ("home", "首页", f"{site_url}/"),
@@ -502,8 +719,8 @@ def render_page(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#f4f1ec" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#191817" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(desc)}">
 <meta property="og:type" content="website">
@@ -516,44 +733,77 @@ def render_page(
 {tw}<link rel="canonical" href="{esc(page_url)}">
 <link rel="alternate" type="application/rss+xml" title="{esc(title)}" href="{esc(site_url)}/rss.xml">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>📡</text></svg>">
+<script>(function(){{try{{var t=localStorage.getItem('ixic-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}}catch(e){{}}}})();</script>
 <style>{STYLE}</style>
 </head>
 <body{attrs}>
+<nav class="global-nav" aria-label="站点导航">
+  <div class="global-nav-inner">
+    <a href="{esc(site_url)}/" style="font-weight:600;color:var(--fg)">{esc(title)}</a>
+    <div class="site-nav">{nav}</div>
+  </div>
+</nav>
 <div id="wrapper">
-<header>
-  <h1><a href="{esc(site_url)}/" style="color:inherit">{esc(title)}</a></h1>
+<header class="page-head">
+  <div class="brand-row">
+    <h1><a href="{esc(site_url)}/">{esc(title)}</a></h1>
+    <div class="header-actions">{stats_html}
+      <div id="theme-seg" class="segmented" role="group" aria-label="外观">
+        <button type="button" data-mode="auto" aria-pressed="true">自动</button>
+        <button type="button" data-mode="light" aria-pressed="false">浅色</button>
+        <button type="button" data-mode="dark" aria-pressed="false">深色</button>
+      </div>
+    </div>
+  </div>
   {f'<p class="site-desc">{esc(description)}</p>' if description else ''}
-  <nav class="site-nav">{nav}</nav>
 </header>
 {search_html}
 <main>
 {body}
 </main>
-<footer>Powered by tg-static-mirror · 生成时间 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</footer>
+<footer>
+  <div class="footer-links">
+    <a href="{esc(site_url)}/">首页</a>
+    <a href="{esc(site_url)}/archive/">全部归档</a>
+    <a href="{esc(site_url)}/rss.xml">RSS</a>
+    <a href="{esc(site_url)}/feed.json">JSON Feed</a>
+    <a href="https://t.me/{esc(channel)}" target="_blank" rel="noopener">Telegram 原频道</a>
+  </div>
+  <div>Powered by tg-static-mirror · 生成时间 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</div>
+</footer>
 </div>
-{js}
+<button id="to-top" class="to-top" type="button" aria-label="返回顶部">↑</button>
+{js}<script>{UI_JS}</script>
 </body>
 </html>
 """
 
 
 def render_photos(post: dict) -> str:
-    """渲染图片：首图 eager + 高优先级，点击用原生 popover 灯箱放大。"""
+    """渲染图片：首图 eager + 高优先级；同一条消息共用一个 popover 灯箱，支持左右切换。"""
     esc = lambda s: html.escape(s, quote=True)
+    if not post["photos"]:
+        return ""
+    popover_id = f"lb-{post['id']}"
+    alt = esc(post_title(post))
     out = []
     for idx, url in enumerate(post["photos"]):
         u = esc(url)
-        popover_id = f"lb-{post['id']}-{idx}"
         loading = 'loading="eager" fetchpriority="high"' if idx == 0 else 'loading="lazy"'
         out.append(
-            f'<button class="photo-btn" type="button" popovertarget="{popover_id}" '
-            f'popovertargetaction="show" aria-label="点击查看大图">'
-            f'<img src="{u}" alt="{esc(post_title(post))}" {loading}></button>'
-            f'<div id="{popover_id}" class="lightbox" popover>'
-            f'<button class="lb-close" type="button" popovertarget="{popover_id}" '
-            f'popovertargetaction="hide" aria-label="关闭">✕</button>'
-            f'<img src="{u}" alt="{esc(post_title(post))}"></div>'
+            f'<button class="photo-btn" type="button" data-lb="{popover_id}" '
+            f'popovertarget="{popover_id}" popovertargetaction="show" aria-label="点击查看大图">'
+            f'<img src="{u}" alt="{alt}" {loading}></button>'
         )
+    out.append(
+        f'<div id="{popover_id}" class="lightbox" popover>'
+        f'<button class="lb-close" type="button" popovertarget="{popover_id}" '
+        f'popovertargetaction="hide" aria-label="关闭">✕</button>'
+        f'<button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button>'
+        f'<img class="lb-img" src="{esc(post["photos"][0])}" alt="{alt}">'
+        f'<button class="lb-nav lb-next" type="button" aria-label="下一张">›</button>'
+        f'<span class="lb-count"></span></div>'
+    )
     return "".join(out)
 
 
@@ -569,8 +819,8 @@ def render_item(post: dict, site_url: str) -> str:
         f'<div class="time-box"><time datetime="{html.escape(post["datetime"], quote=True)}" '
         f'title="{html.escape(full, quote=True)}">{time_label}</time></div>'
         f'<div class="text-box content">{render_post_content(post)}'
-        f'<div class="post-nav"><a href="{site_url}/posts/{post["id"]}.html">#{post["id"]}</a> · '
-        f'<a href="{html.escape(post["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文</a>'
+        f'<div class="post-nav"><a class="id-chip" href="{site_url}/posts/{post["id"]}.html">#{post["id"]}</a>'
+        f'<a href="{html.escape(post["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文 ↗</a>'
         f'</div></div></article>'
     )
 
@@ -629,7 +879,8 @@ def render_list_page(
     items = "\n".join(render_item(p, site_url) for p in posts_page)
     heading = f"最新 {len(posts_page)} 条" if page_no == 1 else f"第 {page_no} 页 · 更早的文章"
     body = (
-        f'<div id="main-list">\n<p class="list-heading">{heading}</p>\n'
+        f'<div id="main-list">\n<p class="list-heading">{heading}'
+        f'<span class="count-chip">共 {total_posts} 篇</span></p>\n'
         f'{items}\n</div>\n'
         + render_pagination(page_no, total_pages, total_posts, site_url)
     )
@@ -650,6 +901,7 @@ def render_list_page(
             idx="search-index.json" if page_no == 1 else "../../search-index.json"
         ),
         canonical_path=canonical_path,
+        stats=f"{total_posts} 篇文章",
     )
 
 
@@ -660,9 +912,16 @@ def render_archive(data: dict, site_url: str) -> str:
     for p in data["posts"]:
         groups.setdefault(post_month(p["datetime"]), []).append(p)
 
-    parts = [f'<p class="list-heading">共 {len(data["posts"])} 篇文章 · {len(groups)} 个月份</p>']
-    for month in sorted(groups.keys(), reverse=True):
-        parts.append(f'<section class="archive-month"><h2>{esc(month)}</h2>')
+    months = sorted(groups.keys(), reverse=True)
+    month_nav = '<nav class="month-nav" aria-label="按月份跳转">' + "".join(
+        f'<a href="#m-{esc(month)}">{esc(month)}</a>' for month in months
+    ) + '</nav>'
+    parts = [
+        f'<p class="list-heading">共 {len(data["posts"])} 篇文章 · {len(months)} 个月份</p>',
+        month_nav,
+    ]
+    for month in months:
+        parts.append(f'<section class="archive-month" id="m-{esc(month)}"><h2>{esc(month)}</h2>')
         for p in groups[month]:
             date_label, clock, _ = format_post_time(p["datetime"])
             day = date_label[-5:] if len(date_label) >= 5 else date_label
@@ -785,6 +1044,7 @@ def build_site(
                 active="archive", og_image=og_image, search=True,
                 index_path="../search-index.json", hide_on_search="archive-list",
                 body_attrs='data-index="../search-index.json" data-hide-on-search="archive-list"',
+                stats=f"{len(data['posts'])} 篇文章",
             ),
             encoding="utf-8",
         )
@@ -824,12 +1084,13 @@ def build_site(
                 )
             pager = f'<nav class="pager">{"".join(pager_parts)}</nav>' if pager_parts else ""
             body = (
-                f'<div class="post-header"><div class="time">'
-                f'<time datetime="{esc(p["datetime"])}">{esc(full or date_label)}</time>'
-                f'</div></div>'
+                f'<div class="post-header"><a class="back-link" href="{site_url}/">← 返回首页</a>'
+                f'<h2>{esc(post_title(p))}</h2>'
+                f'<div class="time"><time datetime="{esc(p["datetime"])}">{esc(full or date_label)}</time>'
+                f' · #{p["id"]}</div></div>'
                 f'<div class="text-box content">{render_post_content(p)}</div>'
-                f'<div class="post-nav"><a href="{site_url}/">← 返回首页</a> · '
-                f'<a href="{html.escape(p["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文</a>'
+                f'<div class="post-nav"><a class="id-chip" href="{site_url}/posts/{p["id"]}.html">#{p["id"]}</a>'
+                f'<a href="{html.escape(p["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文 ↗</a>'
                 f'</div>{pager}'
             )
             (tmp / "posts" / f"{p['id']}.html").write_text(
