@@ -878,6 +878,11 @@ UI_JS = r"""
 
 # 静态资源内容版本号：内容变则缓存失效，内容不变则构建保持逐字节确定性
 ASSET_VER = hashlib.sha256((STYLE + SEARCH_JS + UI_JS).encode("utf-8")).hexdigest()[:8]
+# 生成器版本：代码升级后强制全量重建一次，避免 --check-only 误判为无变化
+try:
+    GENERATOR_VER = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:8]
+except OSError:
+    GENERATOR_VER = "unknown"
 
 
 def render_page(
@@ -966,6 +971,7 @@ def render_page(
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="generator" content="tg-static-mirror-{GENERATOR_VER}">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>{esc(title)}</title>
@@ -1700,8 +1706,15 @@ def quick_check(
 ) -> bool:
     """只抓第一页并与 posts.json 比对，返回 True 表示需要完整重建。"""
     posts_cache = cache_dir / "posts.json"
-    if not posts_cache.exists() or not (out_dir / "index.html").exists():
+    index_html = out_dir / "index.html"
+    if not posts_cache.exists() or not index_html.exists():
         print("[check] cache or site missing, rebuild", flush=True)
+        return True
+    try:
+        if f'content="tg-static-mirror-{GENERATOR_VER}"' not in index_html.read_text(encoding="utf-8"):
+            print("[check] generator version changed, rebuild", flush=True)
+            return True
+    except OSError:
         return True
     try:
         cached = json.loads(posts_cache.read_text(encoding="utf-8"))
