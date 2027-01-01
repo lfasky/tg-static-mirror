@@ -34,6 +34,16 @@ from pathlib import Path
 
 from bs4 import BeautifulSoup
 
+try:
+    from PIL import Image  # 响应式 WebP 缩略图 + 读取原图尺寸（防 CLS）
+except ImportError:
+    Image = None
+try:
+    from pypinyin import Style as PyStyle, lazy_pinyin  # 搜索索引拼音/首字母
+except ImportError:
+    lazy_pinyin = None
+    PyStyle = None
+
 DEFAULT_HOSTS = ["t.me", "telegram.dog", "telegram.me"]
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -43,7 +53,8 @@ ALLOWED_TAGS = {
     "a", "b", "strong", "i", "em", "u", "s", "br", "code", "pre",
     "blockquote", "ul", "ol", "li", "p", "span", "tg-spoiler",
 }
-HOME_PAGE_SIZE = 20  # 每页展示条数：首页 + /page/2/、/page/3/ ... 全量分页
+HOME_PAGE_SIZE = 20  # 默认每页展示条数：/ 与 /page/2/ ... 保持原链接不变
+PAGE_SIZES = [20, 50, 100, 200, 0]  # 可选每页条数，0 表示全部单页展示
 
 
 def sanitize_html(fragment: str) -> str:
@@ -222,19 +233,47 @@ def _fetch_one_media(url: str, media_dir: Path, timeout: int) -> tuple[str, str]
     return url, ""
 
 
-def download_media(urls: list[str], media_dir: Path, timeout: int = 25) -> dict[str, str]:
-    """并发下载图片到 media_dir，返回 {原始URL: 本地路径}；失败的 URL 不进映射。"""
+def ensure_responsive(orig_path: Path) -> dict:
+    """读取原图宽高（防 CLS）并生成 480/960px WebP 缩略图，返回媒体元数据。"""
+    local = f"/media/{orig_path.name}"
+    meta = {"orig": local, "w480": "", "w960": "", "w": 0, "h": 0}
+    if Image is None or not orig_path.is_file():
+        return meta
+    try:
+        with Image.open(orig_path) as im:
+            w, h = im.size
+            meta["w"], meta["h"] = w, h
+            im.seek(0)
+            rgb = im.convert("RGB") if im.mode not in ("RGB", "L") else im
+            for width, key in ((480, "w480"), (960, "w960")):
+                if w <= width:
+                    continue
+                target = orig_path.with_name(f"{orig_path.stem}-{width}.webp")
+                tmp = target.with_suffix(".webp.part")
+                if not target.is_file():
+                    ratio = width / w
+                    thumb = rgb.resize((width, max(1, round(h * ratio))), Image.Resampling.LANCZOS)
+                    thumb.save(tmp, format="WEBP", quality=82, method=4)
+                    tmp.replace(target)
+                meta[key] = f"/media/{target.name}"
+    except Exception as exc:
+        print(f"[warn] 缩略图生成失败 {orig_path.name}: {exc}", file=sys.stderr)
+    return meta
+
+
+def download_media(urls: list[str], media_dir: Path, timeout: int = 25) -> dict[str, dict]:
+    """并发下载图片并生成本地响应式版本，返回 {原始URL: 媒体元数据}。"""
     unique = sorted(set(u for u in urls if u.startswith(("http://", "https://"))))
     if not unique:
         return {}
     media_dir.mkdir(parents=True, exist_ok=True)
-    mapping: dict[str, str] = {}
+    mapping: dict[str, dict] = {}
     with ThreadPoolExecutor(max_workers=6) as pool:
         futures = [pool.submit(_fetch_one_media, u, media_dir, timeout) for u in unique]
         for future in as_completed(futures):
             url, local = future.result()
             if local:
-                mapping[url] = local
+                mapping[url] = ensure_responsive(media_dir / local.rsplit("/", 1)[-1])
     print(f"[info] 图片本地化: {len(mapping)}/{len(unique)} 成功 -> {media_dir}")
     return mapping
 
@@ -385,6 +424,13 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
 .post-nav a { color:var(--fg-tertiary); }
 .post-nav a:hover { color:var(--link); }
 .post-nav .id-chip { font-variant-numeric:tabular-nums; }
+.share-btn { min-height:36px; padding:0 14px; border:1px solid var(--line);
+  border-radius:980px; background:var(--bg-subtle); color:var(--link);
+  font:inherit; font-size:13px; cursor:pointer; }
+.share-btn:hover { background:var(--fill-hover); }
+.share-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (max-width:600px) { .share-btn { min-height:44px; } }
+.kbd-active { box-shadow:0 0 0 2px var(--accent); border-radius:12px; }
 
 /* 灯箱：全屏深色磨砂 + 44px 控制按钮（HIG 最小点击目标） */
 .lightbox { position:fixed; inset:0; padding:0; border:0; background:transparent;
@@ -418,6 +464,16 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
 .pg-dots { color:var(--fg-tertiary); padding:0 4px; }
 .page-bar .pg-archive { display:inline-block; margin-top:18px; font-size:13px; color:var(--link); }
 .page-bar .pg-archive:hover { text-decoration:underline; }
+/* 每页条数选择：原生 select，贴合 iOS 滚轮与 Apple HIG 触控尺寸 */
+.pg-size-row { display:flex; justify-content:center; align-items:center; gap:8px;
+  margin:0 0 16px; font-size:13px; color:var(--fg-tertiary); }
+.pg-size-select { appearance:none; -webkit-appearance:none; min-height:36px; padding:0 30px 0 12px;
+  font:inherit; font-size:13px; color:var(--fg); background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236e6e73' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center;
+  border:0; border-radius:980px; cursor:pointer; outline:none; }
+.pg-size-select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (max-width:600px) {
+  .pg-size-select { min-height:44px; }
+}
 
 /* 独立文章页 */
 .post-header { margin:44px 0 8px; padding-bottom:24px; border-bottom:1px solid var(--line-soft); }
@@ -438,8 +494,16 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
   border-radius:980px; background:var(--bg-subtle); color:var(--fg-secondary); }
 .month-nav a:hover { background:var(--fill-hover); color:var(--fg); text-decoration:none; }
 .archive-month { margin:0 0 40px; scroll-margin-top:76px; }
-.archive-month h2 { font-size:24px; font-weight:600; letter-spacing:-.018em;
-  margin:0 0 8px; padding-bottom:10px; border-bottom:1px solid var(--line-soft); color:var(--fg); }
+.archive-month summary { display:flex; align-items:center; gap:10px; cursor:pointer;
+  list-style:none; padding:0 0 10px; border-bottom:1px solid var(--line-soft);
+  font-size:24px; font-weight:600; letter-spacing:-.018em; color:var(--fg); }
+.archive-month summary::-webkit-details-marker { display:none; }
+.archive-month summary::before { content:'▸'; font-size:14px; color:var(--fg-tertiary);
+  transition:transform .16s; }
+.archive-month[open] summary::before { transform:rotate(90deg); }
+.month-name { font-variant-numeric:tabular-nums; }
+.month-count { font-size:12px; font-weight:500; letter-spacing:0;
+  padding:2px 10px; border-radius:980px; background:var(--bg-subtle); color:var(--fg-secondary); }
 .archive-row { display:flex; gap:16px; align-items:baseline; padding:10px 8px;
   border-bottom:1px solid var(--line-soft); font-size:15px; }
 .archive-row:hover { background:var(--bg-subtle); }
@@ -486,7 +550,7 @@ footer a:hover { color:var(--fg); }
 """
 
 
-SEARCH_JS = """
+SEARCH_JS = r"""
 (function () {
   var input = document.getElementById('q');
   var box = document.getElementById('search-hits');
@@ -495,25 +559,31 @@ SEARCH_JS = """
   var hideIds = (document.body.getAttribute('data-hide-on-search') || '').split(',').filter(Boolean);
   var indexUrl = document.body.getAttribute('data-index') || 'search-index.json';
   var data = null, timer = null, loading = false, pendingQ = '';
-  // 安全高亮：用 DOM 文本节点 + <mark> 构造，避免 innerHTML 注入
-  function appendHighlight(parent, text, q) {
-    var lower = text.toLocaleLowerCase();
-    var pos = 0, idx;
-    while ((idx = lower.indexOf(q, pos)) !== -1) {
-      if (idx > pos) parent.appendChild(document.createTextNode(text.slice(pos, idx)));
-      var mark = document.createElement('mark');
-      mark.textContent = text.slice(idx, idx + q.length);
-      parent.appendChild(mark);
-      pos = idx + q.length;
-    }
-    if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+  // 安全高亮：用 DOM 文本节点 + <mark> 构造，避免 innerHTML 注入；支持多关键词
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function appendHighlight(parent, text, terms) {
+    var re = new RegExp('(' + terms.map(escapeRe).join('|') + ')', 'gi');
+    text.split(re).forEach(function (part) {
+      if (!part) return;
+      if (terms.some(function (t) { return part.toLocaleLowerCase() === t; })) {
+        var mark = document.createElement('mark');
+        mark.textContent = part;
+        parent.appendChild(mark);
+      } else {
+        parent.appendChild(document.createTextNode(part));
+      }
+    });
   }
-  function snippet(text, q) {
+  function snippet(text, terms) {
     var lower = text.toLocaleLowerCase();
-    var idx = lower.indexOf(q);
+    var idx = -1, len = 0;
+    terms.forEach(function (t) {
+      var p = lower.indexOf(t);
+      if (p !== -1 && (idx === -1 || p < idx)) { idx = p; len = t.length; }
+    });
     if (idx < 0) return text.slice(0, 120);
     var start = Math.max(0, idx - 40);
-    var end = Math.min(text.length, idx + q.length + 80);
+    var end = Math.min(text.length, idx + len + 80);
     return (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
   }
   function clearView() {
@@ -542,8 +612,10 @@ SEARCH_JS = """
     });
   }
   function render(q) {
+    var terms = q.trim().split(/\s+/).filter(Boolean);
     var hits = data.filter(function (p) {
-      return (p.id + ' ' + p.title + ' ' + p.text).toLocaleLowerCase().indexOf(q) !== -1;
+      var hay = (p.id + ' ' + p.title + ' ' + p.text + ' ' + (p.pinyin || '')).toLocaleLowerCase();
+      return terms.every(function (t) { return hay.indexOf(t) !== -1; });
     });
     hideIds.forEach(function (id) { var el = document.getElementById(id); if (el) el.hidden = true; });
     box.textContent = '';
@@ -557,11 +629,11 @@ SEARCH_JS = """
       var a = document.createElement('a');
       a.className = 'hit'; a.href = p.href;
       var t = document.createElement('span'); t.className = 'hit-title';
-      appendHighlight(t, p.title || ('#' + p.id), q);
+      appendHighlight(t, p.title || ('#' + p.id), terms);
       var m = document.createElement('span'); m.className = 'hit-meta';
       m.textContent = (p.date || '') + ' · #' + p.id;
       var s = document.createElement('span'); s.className = 'hit-snippet';
-      appendHighlight(s, snippet(p.text || '', q), q);
+      appendHighlight(s, snippet(p.text || '', terms), terms);
       a.appendChild(t); a.appendChild(m); a.appendChild(s);
       box.appendChild(a);
     });
@@ -586,7 +658,7 @@ SEARCH_JS = """
 })();
 """
 
-UI_JS = """
+UI_JS = r"""
 (function () {
   // 1. Apple HIG 分段控件：自动 / 浅色 / 深色，localStorage 持久化
   var seg = document.getElementById('theme-seg');
@@ -626,7 +698,8 @@ UI_JS = """
     if (!activePopover || !activeBtns.length) return;
     activeIdx = (idx + activeBtns.length) % activeBtns.length;
     var img = activePopover.querySelector('.lb-img');
-    var src = activeBtns[activeIdx].querySelector('img').getAttribute('src');
+    var src = activeBtns[activeIdx].getAttribute('data-full') ||
+              activeBtns[activeIdx].querySelector('img').getAttribute('src');
     var alt = activeBtns[activeIdx].querySelector('img').getAttribute('alt') || '';
     img.src = src; img.alt = alt;
     var count = activePopover.querySelector('.lb-count');
@@ -661,6 +734,105 @@ UI_JS = """
     if (e.key === 'ArrowLeft') { e.preventDefault(); showAt(activeIdx - 1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); showAt(activeIdx + 1); }
   });
+  // 触屏手势：左右滑动切图，双指缩放
+  var touchStart = null, pinchStart = 0;
+  document.addEventListener('touchstart', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (e.touches.length === 2) {
+      var dx = e.touches[0].clientX - e.touches[1].clientX;
+      var dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStart = Math.sqrt(dx * dx + dy * dy);
+      touchStart = null;
+    } else if (e.touches.length === 1) {
+      touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      pinchStart = 0;
+    }
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open') || e.touches.length !== 2 || !pinchStart) return;
+    var dx = e.touches[0].clientX - e.touches[1].clientX;
+    var dy = e.touches[0].clientY - e.touches[1].clientY;
+    var scale = Math.min(3, Math.max(1, Math.sqrt(dx * dx + dy * dy) / pinchStart));
+    var img = activePopover.querySelector('.lb-img');
+    if (img) img.style.transform = 'scale(' + scale.toFixed(2) + ')';
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (e.touches.length === 0) {
+      var img = activePopover.querySelector('.lb-img');
+      if (img) img.style.transform = '';
+      if (touchStart && activeBtns.length > 1) {
+        var t = e.changedTouches[0];
+        var dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+        if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.4) showAt(activeIdx + (dx < 0 ? 1 : -1));
+      }
+      touchStart = null; pinchStart = 0;
+    }
+  }, { passive: true });
+
+  // 4. 每页条数切换：按当前页首条文章的位置定位目标页，避免切档后跳回第一页
+  var sizeSel = document.getElementById('pg-size-select');
+  if (sizeSel) sizeSel.addEventListener('change', function () {
+    var next = parseInt(sizeSel.value, 10);
+    var base = document.body.getAttribute('data-site-url') || '';
+    var start = parseInt(document.body.getAttribute('data-start') || '0', 10);
+    var page = next === 0 ? 1 : Math.floor(start / next) + 1;
+    var href;
+    if (next === 0) href = base + '/all/';
+    else if (next === 20) href = page === 1 ? base + '/' : base + '/page/' + page + '/';
+    else href = page === 1 ? base + '/per/' + next + '/' : base + '/per/' + next + '/' + page + '/';
+    window.location.href = href;
+  });
+
+  // 5. 分享本文：优先 Web Share API，降级复制链接
+  var shareBtn = document.getElementById('share-btn');
+  if (shareBtn) shareBtn.addEventListener('click', function () {
+    var url = location.href;
+    if (navigator.share) {
+      navigator.share({ title: document.title, url: url }).catch(function () {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        shareBtn.textContent = '已复制链接';
+        setTimeout(function () { shareBtn.textContent = '分享本文'; }, 1800);
+      }).catch(function () {});
+    }
+  });
+
+  // 6. 键盘导航：J/K 上下条，G 首页，H 归档
+  var kbdIdx = -1;
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('[popover]:popover-open')) return;
+    var key = e.key.toLowerCase();
+    var base = document.body.getAttribute('data-site-url') || '';
+    if (key === 'g') { window.location.href = base + '/'; return; }
+    if (key === 'h') { window.location.href = base + '/archive/'; return; }
+    if (key !== 'j' && key !== 'k') return;
+    var rows = Array.prototype.slice.call(document.querySelectorAll('.item, .archive-row'));
+    if (!rows.length) return;
+    e.preventDefault();
+    kbdIdx = Math.min(rows.length - 1, Math.max(0, kbdIdx + (key === 'j' ? 1 : -1)));
+    rows.forEach(function (r, i) { r.classList.toggle('kbd-active', i === kbdIdx); });
+    rows[kbdIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // 7. PWA：注册 Service Worker，缓存已访问页与本地图片
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  }
+
+  // 8. 返回来源列表位置：读取 ?from= 并同步返回链接与上下篇导航
+  var from = new URLSearchParams(location.search).get('from') || '/';
+  if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive)?\/?$/.test(from)) from = '/';
+  var back = document.querySelector('.back-link');
+  if (back) {
+    back.setAttribute('href', (document.body.getAttribute('data-site-url') || '') + from);
+    back.textContent = from === '/archive/' ? '← 返回归档' : (from === '/' ? '← 返回首页' : '← 返回列表');
+  }
+  document.querySelectorAll('.pager a').forEach(function (a) {
+    a.setAttribute('href', a.getAttribute('href') + '?from=' + from);
+  });
 })();
 """
 
@@ -680,19 +852,45 @@ def render_page(
     body_attrs: str = "",
     canonical_path: str = "/",
     stats: str = "",
+    published: str = "",
+    is_post: bool = False,
+    last_updated: str = "",
 ) -> str:
-    """渲染完整 HTML 页面，含深色模式、OG 卡片与可选的纯前端搜索。"""
+    """渲染完整 HTML 页面，含深色模式、OG/JSON-LD、PWA 与可选的纯前端搜索。"""
     esc = lambda s: html.escape(s, quote=True)
     desc = description or f"{title} · Telegram 频道静态镜像"
     page_url = site_url.rstrip("/") + canonical_path
     og = f'<meta property="og:image" content="{esc(og_image)}">\n' if og_image else ""
     tw = f'<meta name="twitter:image" content="{esc(og_image)}">\n' if og_image else ""
+    article_meta = (
+        f'<meta property="article:published_time" content="{esc(published)}">\n'
+        f'<meta property="article:modified_time" content="{esc(published)}">\n'
+        if is_post and published else ""
+    )
+    structured = [
+        {"@context": "https://schema.org", "@type": "WebSite",
+         "name": title if not is_post else f"{channel} · 静态镜像",
+         "url": site_url + "/", "description": desc}
+    ]
+    if is_post:
+        structured.append({
+            "@context": "https://schema.org", "@type": "BlogPosting",
+            "headline": title, "datePublished": published, "dateModified": published,
+            "mainEntityOfPage": {"@type": "WebPage", "@id": page_url},
+            "author": {"@type": "Organization", "name": channel},
+            "publisher": {"@type": "Organization", "name": channel},
+            "url": page_url,
+            **({"image": og_image} if og_image else {}),
+        })
+    ld_json = json.dumps(structured if len(structured) > 1 else structured[0],
+                         ensure_ascii=False).replace("</", "<\\/")
+    updated_html = f'最近更新 {esc(last_updated)} · ' if last_updated else ""
     search_html = ""
     if search:
         search_html = (
             '<section class="search-panel"><div class="search-wrap">'
             '<span class="search-icon" aria-hidden="true">⌕</span>'
-            '<input id="q" class="search-input" type="search" placeholder="搜索文章标题或正文…" '
+            '<input id="q" class="search-input" type="search" placeholder="搜索标题、正文或拼音，空格组合多词…" '
             'aria-label="搜索文章" autocomplete="off">'
             '<button id="search-clear" class="search-clear" type="button" aria-label="清空搜索" hidden>✕</button>'
             '<kbd class="search-kbd" aria-hidden="true">/</kbd>'
@@ -723,16 +921,21 @@ def render_page(
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(desc)}">
-<meta property="og:type" content="website">
+<meta property="og:type" content="{'article' if is_post else 'website'}">
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(desc)}">
 <meta property="og:url" content="{esc(page_url)}">
-{og}<meta name="twitter:card" content="summary_large_image">
+{og}{article_meta}<meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{esc(title)}">
 <meta name="twitter:description" content="{esc(desc)}">
 {tw}<link rel="canonical" href="{esc(page_url)}">
 <link rel="alternate" type="application/rss+xml" title="{esc(title)}" href="{esc(site_url)}/rss.xml">
+<link rel="manifest" href="{esc(site_url)}/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="{esc(site_url)}/icon-192.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>📡</text></svg>">
+<script type="application/ld+json">{ld_json}</script>
 <script>(function(){{try{{var t=localStorage.getItem('ixic-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}}catch(e){{}}}})();</script>
 <style>{STYLE}</style>
 </head>
@@ -769,7 +972,7 @@ def render_page(
     <a href="{esc(site_url)}/feed.json">JSON Feed</a>
     <a href="https://t.me/{esc(channel)}" target="_blank" rel="noopener">Telegram 原频道</a>
   </div>
-  <div>Powered by tg-static-mirror · 生成时间 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</div>
+  <div>{updated_html}Powered by tg-static-mirror · 生成时间 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</div>
 </footer>
 </div>
 <button id="to-top" class="to-top" type="button" aria-label="返回顶部">↑</button>
@@ -779,28 +982,46 @@ def render_page(
 """
 
 
+def img_attrs(meta: dict, alt: str, loading: str) -> str:
+    """响应式 <img>：srcset 优先 WebP、width/height 预留空间防 CLS。"""
+    esc = lambda s: html.escape(s, quote=True)
+    orig = meta.get("orig", "")
+    w, h = int(meta.get("w", 0) or 0), int(meta.get("h", 0) or 0)
+    dims = f' width="{w}" height="{h}"' if w > 0 and h > 0 else ""
+    parts = []
+    for key, width in (("w480", 480), ("w960", 960)):
+        if meta.get(key):
+            parts.append(f'{esc(meta[key])} {width}w')
+    if orig.startswith("/media/") and w > 0:
+        parts.append(f'{esc(orig)} {w}w')
+    srcset = (f' srcset="{", ".join(parts)}" sizes="(max-width: 680px) 100vw, 680px"'
+              if len(parts) >= 2 else "")
+    return f'src="{esc(orig)}" alt="{esc(alt)}" {loading}{dims}{srcset}'
+
+
 def render_photos(post: dict) -> str:
-    """渲染图片：首图 eager + 高优先级；同一条消息共用一个 popover 灯箱，支持左右切换。"""
+    """渲染图片：首图 eager + 高优先级；同一条消息共用一个 popover 灯箱，支持左右切换与触屏手势。"""
     esc = lambda s: html.escape(s, quote=True)
     if not post["photos"]:
         return ""
+    metas = post.get("photo_meta") or [{"orig": u, "w": 0, "h": 0} for u in post["photos"]]
     popover_id = f"lb-{post['id']}"
     alt = esc(post_title(post))
     out = []
-    for idx, url in enumerate(post["photos"]):
-        u = esc(url)
+    for idx, meta in enumerate(metas):
+        u = esc(meta.get("orig", ""))
         loading = 'loading="eager" fetchpriority="high"' if idx == 0 else 'loading="lazy"'
         out.append(
-            f'<button class="photo-btn" type="button" data-lb="{popover_id}" '
+            f'<button class="photo-btn" type="button" data-lb="{popover_id}" data-full="{u}" '
             f'popovertarget="{popover_id}" popovertargetaction="show" aria-label="点击查看大图">'
-            f'<img src="{u}" alt="{alt}" {loading}></button>'
+            f'<img {img_attrs(meta, post_title(post), loading)}></button>'
         )
     out.append(
         f'<div id="{popover_id}" class="lightbox" popover>'
         f'<button class="lb-close" type="button" popovertarget="{popover_id}" '
         f'popovertargetaction="hide" aria-label="关闭">✕</button>'
         f'<button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button>'
-        f'<img class="lb-img" src="{esc(post["photos"][0])}" alt="{alt}">'
+        f'<img class="lb-img" src="{esc(metas[0].get("orig", ""))}" alt="{alt}">'
         f'<button class="lb-nav lb-next" type="button" aria-label="下一张">›</button>'
         f'<span class="lb-count"></span></div>'
     )
@@ -811,7 +1032,16 @@ def render_post_content(post: dict) -> str:
     return post["content"] + render_photos(post)
 
 
-def render_item(post: dict, site_url: str) -> str:
+def article_href(post_id: str, site_url: str, from_path: str = "/") -> str:
+    """文章页链接携带来源列表路径；白名单校验防开放重定向。"""
+    safe = from_path if from_path and re.fullmatch(
+        r"/(page/\d+|per/\d+(/\d+)?|all|archive)?/?", from_path
+    ) else "/"
+    return f"{site_url}/posts/{post_id}.html?from={urllib.parse.quote(safe, safe='/')}"
+
+
+def render_item(post: dict, site_url: str, from_path: str = "/") -> str:
+    esc = lambda s: html.escape(s, quote=True)
     date_label, clock, full = format_post_time(post["datetime"])
     time_label = f'{date_label} <span class="t-clock">{clock}</span>' if clock else date_label
     return (
@@ -819,48 +1049,77 @@ def render_item(post: dict, site_url: str) -> str:
         f'<div class="time-box"><time datetime="{html.escape(post["datetime"], quote=True)}" '
         f'title="{html.escape(full, quote=True)}">{time_label}</time></div>'
         f'<div class="text-box content">{render_post_content(post)}'
-        f'<div class="post-nav"><a class="id-chip" href="{site_url}/posts/{post["id"]}.html">#{post["id"]}</a>'
+        f'<div class="post-nav"><a class="id-chip" href="{esc(article_href(post["id"], site_url, from_path))}">#{post["id"]}</a>'
         f'<a href="{html.escape(post["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文 ↗</a>'
         f'</div></div></article>'
     )
 
 
-def page_url(page_no: int, site_url: str) -> str:
-    """第 1 页为站点根，其余为 /page/<n>/。"""
-    return f"{site_url}/" if page_no == 1 else f"{site_url}/page/{page_no}/"
+def list_rel_path(page_no: int, size: int) -> str:
+    """列表页相对 out_dir 的 HTML 路径；size=0 表示全部单页。"""
+    if size == 0:
+        return "all/index.html"
+    if size == HOME_PAGE_SIZE:
+        return "index.html" if page_no == 1 else f"page/{page_no}/index.html"
+    return f"per/{size}/index.html" if page_no == 1 else f"per/{size}/{page_no}/index.html"
 
 
-def render_pagination(page_no: int, total_pages: int, total_posts: int, site_url: str) -> str:
-    """生成分页导航条：上一页 / 页码 / 下一页 + 归档入口。"""
-    if total_pages <= 1:
-        return ""
+def page_url(page_no: int, site_url: str, size: int = HOME_PAGE_SIZE) -> str:
+    """按每页条数生成绝对 URL；size=20 保留原 / 与 /page/<n>/ 链接。"""
+    rel = list_rel_path(page_no, size)
+    return f"{site_url}/" if rel == "index.html" else f"{site_url}/{rel[:-len('index.html')]}"
+
+
+def render_pagination(
+    page_no: int,
+    total_pages: int,
+    total_posts: int,
+    site_url: str,
+    size: int = HOME_PAGE_SIZE,
+) -> str:
+    """分页导航：每页条数选择器 + 上一页/页码/下一页 + 归档入口。"""
     esc = lambda s: html.escape(s, quote=True)
-    prev_href = page_url(page_no - 1, site_url) if page_no > 1 else ""
-    next_href = page_url(page_no + 1, site_url) if page_no < total_pages else ""
-    prev_el = (f'<a class="pg-btn" href="{esc(prev_href)}">← 上一页</a>' if prev_href
-               else '<span class="pg-btn disabled">← 上一页</span>')
-    next_el = (f'<a class="pg-btn" href="{esc(next_href)}">下一页 →</a>' if next_href
-               else '<span class="pg-btn disabled">下一页 →</span>')
+    options = "".join(
+        f'<option value="{s}"{" selected" if s == size else ""}>'
+        f'{"全部" if s == 0 else f"{s} 条/页"}</option>'
+        for s in PAGE_SIZES
+    )
+    size_selector = (
+        '<div class="pg-size-row"><label for="pg-size-select">每页显示</label>'
+        f'<select id="pg-size-select" class="pg-size-select" aria-label="每页显示条数">'
+        f'{options}</select></div>'
+    )
 
-    # 页码窗口：总页数不多时全列，否则显示首尾页与当前页附近
-    if total_pages <= 9:
-        nums = list(range(1, total_pages + 1))
-    else:
-        keep = {1, total_pages, page_no - 1, page_no, page_no + 1}
-        nums = sorted(n for n in keep if 1 <= n <= total_pages)
-    parts = []
-    last = 0
-    for n in nums:
-        if last and n - last > 1:
-            parts.append('<span class="pg-dots">…</span>')
-        cls = ' class="pg-num cur"' if n == page_no else ' class="pg-num"'
-        parts.append(f'<a{cls} href="{esc(page_url(n, site_url))}">{n}</a>')
-        last = n
+    links = ""
+    if total_pages > 1:
+        prev_href = page_url(page_no - 1, site_url, size) if page_no > 1 else ""
+        next_href = page_url(page_no + 1, site_url, size) if page_no < total_pages else ""
+        prev_el = (f'<a class="pg-btn" href="{esc(prev_href)}">← 上一页</a>' if prev_href
+                   else '<span class="pg-btn disabled">← 上一页</span>')
+        next_el = (f'<a class="pg-btn" href="{esc(next_href)}">下一页 →</a>' if next_href
+                   else '<span class="pg-btn disabled">下一页 →</span>')
+
+        # 页码窗口：总页数不多时全列，否则显示首尾页与当前页附近
+        if total_pages <= 9:
+            nums = list(range(1, total_pages + 1))
+        else:
+            keep = {1, total_pages, page_no - 1, page_no, page_no + 1}
+            nums = sorted(n for n in keep if 1 <= n <= total_pages)
+        parts = []
+        last = 0
+        for n in nums:
+            if last and n - last > 1:
+                parts.append('<span class="pg-dots">…</span>')
+            cls = ' class="pg-num cur"' if n == page_no else ' class="pg-num"'
+            parts.append(f'<a{cls} href="{esc(page_url(n, site_url, size))}">{n}</a>')
+            last = n
+        links = f'<div class="pg-links">{prev_el}{"".join(parts)}{next_el}</div>'
 
     return (
         f'<nav class="page-bar" id="page-bar" aria-label="文章分页">'
+        f'{size_selector}'
         f'<p class="pg-info">第 {page_no} / {total_pages} 页 · 共 {total_posts} 篇文章</p>'
-        f'<div class="pg-links">{prev_el}{"".join(parts)}{next_el}</div>'
+        f'{links}'
         f'<a class="pg-archive" href="{esc(site_url)}/archive/">按月份浏览全部归档 →</a>'
         f'</nav>'
     )
@@ -874,18 +1133,38 @@ def render_list_page(
     data: dict,
     site_url: str,
     og_image: str,
+    size: int = HOME_PAGE_SIZE,
+    start: int = 0,
+    last_updated: str = "",
 ) -> str:
-    """渲染首页/分页页：正文列表 + 分页导航 + 搜索。"""
-    items = "\n".join(render_item(p, site_url) for p in posts_page)
-    heading = f"最新 {len(posts_page)} 条" if page_no == 1 else f"第 {page_no} 页 · 更早的文章"
+    """渲染首页/分页页：正文列表 + 每页条数选择 + 分页导航 + 搜索。"""
+    esc = lambda s: html.escape(s, quote=True)
+    rel = list_rel_path(page_no, size)
+    canonical_path = "/" + rel[:-len("index.html")]
+    items = "\n".join(render_item(p, site_url, canonical_path) for p in posts_page)
+    if size == 0:
+        heading = f"全部 {total_posts} 篇文章"
+    elif page_no == 1:
+        heading = f"最新 {len(posts_page)} 条"
+    else:
+        heading = f"第 {page_no} 页 · 更早的文章"
     body = (
         f'<div id="main-list">\n<p class="list-heading">{heading}'
         f'<span class="count-chip">共 {total_posts} 篇</span></p>\n'
         f'{items}\n</div>\n'
-        + render_pagination(page_no, total_pages, total_posts, site_url)
+        + render_pagination(page_no, total_pages, total_posts, site_url, size)
     )
-    canonical_path = "/" if page_no == 1 else f"/page/{page_no}/"
-    title_suffix = "" if page_no == 1 else f" · 第 {page_no} 页"
+    idx = "../" * rel.count("/") + "search-index.json"
+    if size == HOME_PAGE_SIZE:
+        title_suffix = "" if page_no == 1 else f" · 第 {page_no} 页"
+    else:
+        title_suffix = f" · {'全部文章' if size == 0 else f'每页 {size} 条'}"
+        if total_pages > 1:
+            title_suffix += f" · 第 {page_no} 页"
+    body_attrs = (
+        f'data-index="{idx}" data-hide-on-search="main-list,page-bar" '
+        f'data-site-url="{esc(site_url)}" data-start="{start}" data-total="{total_posts}"'
+    )
     return render_page(
         data["title"] + title_suffix,
         data["description"],
@@ -895,13 +1174,12 @@ def render_list_page(
         active="home",
         og_image=og_image,
         search=True,
-        index_path="search-index.json" if page_no == 1 else "../../search-index.json",
+        index_path=idx,
         hide_on_search="main-list,page-bar",
-        body_attrs='data-index="{idx}" data-hide-on-search="main-list,page-bar"'.format(
-            idx="search-index.json" if page_no == 1 else "../../search-index.json"
-        ),
+        body_attrs=body_attrs,
         canonical_path=canonical_path,
         stats=f"{total_posts} 篇文章",
+        last_updated=last_updated,
     )
 
 
@@ -921,18 +1199,33 @@ def render_archive(data: dict, site_url: str) -> str:
         month_nav,
     ]
     for month in months:
-        parts.append(f'<section class="archive-month" id="m-{esc(month)}"><h2>{esc(month)}</h2>')
-        for p in groups[month]:
+        items = groups[month]
+        parts.append(
+            f'<details class="archive-month" id="m-{esc(month)}" open>'
+            f'<summary><span class="month-name">{esc(month)}</span>'
+            f'<span class="month-count">{len(items)} 篇</span></summary>'
+        )
+        for p in items:
             date_label, clock, _ = format_post_time(p["datetime"])
             day = date_label[-5:] if len(date_label) >= 5 else date_label
             title = esc(post_title(p))
             parts.append(
                 f'<div class="archive-row"><span class="day">{esc(day)} {esc(clock)}</span>'
-                f'<a href="{site_url}/posts/{p["id"]}.html">{title}</a>'
+                f'<a href="{esc(article_href(p["id"], site_url, "/archive/"))}">{title}</a>'
                 f'<span class="anon">#{p["id"]}</span></div>'
             )
-        parts.append("</section>")
+        parts.append("</details>")
     return '<div id="archive-list">\n' + "\n".join(parts) + "\n</div>"
+
+
+def feed_content_html(post: dict, site_url: str) -> str:
+    """RSS / JSON Feed 正文：追加本地化图片的绝对 URL，保证订阅器能显示图片。"""
+    alt = html.escape(post_title(post), quote=True)
+    photos = "".join(
+        f'<img src="{html.escape(site_url + u if u.startswith("/") else u, quote=True)}" alt="{alt}">'
+        for u in post["photos"]
+    )
+    return post["content"] + photos
 
 
 def render_rss(data: dict, site_url: str) -> str:
@@ -940,13 +1233,14 @@ def render_rss(data: dict, site_url: str) -> str:
     items = []
     for p in data["posts"]:
         pub = p["datetime"] or datetime.now(timezone.utc).isoformat()
+        desc = feed_content_html(p, site_url).replace("]]>", "]]]]><![CDATA[>")
         items.append(
             "    <item>\n"
             f"      <title>{esc(post_title(p))}</title>\n"
             f"      <link>{esc(p['url'])}</link>\n"
             f"      <guid>{esc(site_url)}/posts/{p['id']}.html</guid>\n"
             f"      <pubDate>{esc(pub)}</pubDate>\n"
-            f"      <description><![CDATA[{p['content'].replace(']]>', ']]]]><![CDATA[>')}]]></description>\n"
+            f"      <description><![CDATA[{desc}]]></description>\n"
             "    </item>"
         )
     return (
@@ -967,7 +1261,7 @@ def render_feed_json(data: dict, site_url: str) -> str:
             "id": f"{site_url}/posts/{p['id']}.html",
             "url": p["url"],
             "title": post_title(p),
-            "content_html": p["content"],
+            "content_html": feed_content_html(p, site_url),
             "date_published": p["datetime"],
         }
         for p in data["posts"]
@@ -984,6 +1278,103 @@ def render_feed_json(data: dict, site_url: str) -> str:
         ensure_ascii=False,
         indent=2,
     )
+
+
+def pinyin_text(text: str) -> str:
+    """为搜索索引生成全拼与首字母，支持中文拼音检索。"""
+    if lazy_pinyin is None or not text:
+        return ""
+    clean = re.sub(r"[^\u4e00-\u9fffA-Za-z0-9]+", " ", text)
+    full = " ".join(lazy_pinyin(clean, style=PyStyle.NORMAL)) if PyStyle else ""
+    first = " ".join(lazy_pinyin(clean, style=PyStyle.FIRST_LETTER)) if PyStyle else ""
+    return (full + " " + first).strip().lower()
+
+
+def render_sitemap(urls: list[str], updated: str) -> str:
+    """生成 sitemap.xml，覆盖首页、全部分页、归档与文章页。"""
+    esc = lambda s: html.escape(s, quote=True)
+    lines = ['<?xml version="1.0" encoding="UTF-8"?>',
+             '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">']
+    for u in urls:
+        lines.append(f"  <url><loc>{esc(u)}</loc><lastmod>{esc(updated)}</lastmod></url>")
+    lines.append("</urlset>")
+    return "\n".join(lines) + "\n"
+
+
+SW_JS = """const CACHE = 'ixic-static-v1';
+const PRECACHE = ['/', '/index.html', '/manifest.webmanifest', '/search-index.json', '/archive/'];
+self.addEventListener('install', function (e) {
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); })
+    .then(function () { return self.skipWaiting(); }).catch(function () {}));
+});
+self.addEventListener('activate', function (e) {
+  e.waitUntil(caches.keys().then(function (keys) {
+    return Promise.all(keys.filter(function (k) { return k !== CACHE; })
+      .map(function (k) { return caches.delete(k); }));
+  }).then(function () { return self.clients.claim(); }));
+});
+self.addEventListener('fetch', function (e) {
+  if (e.request.method !== 'GET') return;
+  var url = new URL(e.request.url);
+  if (url.origin !== self.location.origin) return;
+  var isMedia = url.pathname.indexOf('/media/') === 0 || /\\.(webp|png|jpe?g|gif)$/.test(url.pathname);
+  var put = function (res) {
+    if (res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(e.request, copy); }); }
+    return res;
+  };
+  if (isMedia) {
+    // 图片：缓存优先，本地化资源不变且省流量
+    e.respondWith(caches.match(e.request).then(function (hit) {
+      return hit || fetch(e.request).then(put);
+    }));
+  } else {
+    // HTML/JSON：网络优先保证 15 分钟更新生效，离线回退缓存
+    e.respondWith(fetch(e.request).then(put).catch(function () {
+      return caches.match(e.request).then(function (hit) { return hit || caches.match('/index.html'); });
+    }));
+  }
+});
+"""
+
+
+def build_pwa(tmp: Path, title: str, description: str, site_url: str) -> None:
+    """生成 PWA manifest、Service Worker 与 Apple 风格几何图标。"""
+    manifest = {
+        "name": title,
+        "short_name": title[:16],
+        "description": description or title,
+        "start_url": site_url + "/",
+        "scope": site_url + "/",
+        "display": "standalone",
+        "background_color": "#ffffff",
+        "theme_color": "#ffffff",
+        "lang": "zh-CN",
+        "icons": [
+            {"src": site_url + "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
+            {"src": site_url + "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable"},
+        ],
+    }
+    (tmp / "manifest.webmanifest").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    (tmp / "sw.js").write_text(SW_JS, encoding="utf-8")
+    if Image is None:
+        return
+    from PIL import ImageDraw
+    for size in (192, 512):
+        im = Image.new("RGB", (size, size), (0, 113, 227))
+        draw = ImageDraw.Draw(im)
+        cx, cy = size // 2, size // 2
+        # 同心信号弧，不依赖中文字体，跨平台一致
+        for factor, width in ((0.34, 0.075), (0.24, 0.065), (0.13, 0.055)):
+            r = int(size * factor)
+            lw = max(4, int(size * width))
+            box = (cx - r, cy - r, cx + r, cy + r)
+            draw.arc(box, start=210, end=330, fill=(255, 255, 255), width=lw)
+        r = max(6, int(size * 0.045))
+        draw.ellipse((cx - r, cy + int(size * 0.06) - r, cx + r, cy + int(size * 0.06) + r),
+                     fill=(255, 255, 255))
+        im.save(tmp / f"icon-{size}.png", format="PNG")
 
 
 def build_site(
@@ -1016,25 +1407,45 @@ def build_site(
             if media_map:
                 data = dict(data)
                 data["posts"] = [
-                    dict(p, photos=[media_map.get(u, u) for u in p["photos"]])
+                    dict(
+                        p,
+                        photos=[media_map.get(u, {}).get("orig", u) for u in p["photos"]],
+                        photo_meta=[media_map.get(u, {"orig": u, "w": 0, "h": 0, "w480": "", "w960": ""})
+                                    for u in p["photos"]],
+                    )
                     for p in posts
                 ]
                 posts = data["posts"]
+        if not any("photo_meta" in p for p in posts):
+            data = dict(data)
+            data["posts"] = [
+                dict(p, photo_meta=[{"orig": u, "w": 0, "h": 0, "w480": "", "w960": ""}
+                                    for u in p["photos"]])
+                for p in posts
+            ]
+            posts = data["posts"]
         og_image = next((p["photos"][0] for p in posts if p["photos"]), "")
         if og_image.startswith("/"):
             og_image = site_url + og_image
+        last_updated = format_post_time(posts[0]["datetime"])[0] if posts else ""
+        build_pwa(tmp, data["title"], data["description"], site_url)
+        sitemap_urls: list[str] = []
 
-        # 首页 + 全量分页：每页 HOME_PAGE_SIZE 条，URL 为 / 与 /page/<n>/
-        total_pages = max(1, (len(posts) + HOME_PAGE_SIZE - 1) // HOME_PAGE_SIZE)
-        for page_no in range(1, total_pages + 1):
-            start = (page_no - 1) * HOME_PAGE_SIZE
-            page_posts = posts[start:start + HOME_PAGE_SIZE]
-            page_html = render_list_page(
-                page_posts, page_no, total_pages, len(posts), data, site_url, og_image
-            )
-            target = tmp / "index.html" if page_no == 1 else tmp / "page" / str(page_no) / "index.html"
-            target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(page_html, encoding="utf-8")
+        # 首页 + 全量分页：默认 20 条保持 / 与 /page/<n>/；另生成 50/100/200/全部 的静态分页
+        for size in PAGE_SIZES:
+            per = size if size > 0 else max(1, len(posts))
+            total_pages = max(1, (len(posts) + per - 1) // per)
+            for page_no in range(1, total_pages + 1):
+                start = (page_no - 1) * per
+                page_posts = posts[start:start + per]
+                page_html = render_list_page(
+                    page_posts, page_no, total_pages, len(posts), data, site_url, og_image,
+                    size=size, start=start, last_updated=last_updated,
+                )
+                target = tmp / list_rel_path(page_no, size)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text(page_html, encoding="utf-8")
+                sitemap_urls.append(page_url(page_no, site_url, size))
 
         # 归档页：全量按月分组 + 搜索框
         (tmp / "archive" / "index.html").write_text(
@@ -1044,17 +1455,19 @@ def build_site(
                 active="archive", og_image=og_image, search=True,
                 index_path="../search-index.json", hide_on_search="archive-list",
                 body_attrs='data-index="../search-index.json" data-hide-on-search="archive-list"',
-                stats=f"{len(data['posts'])} 篇文章",
+                stats=f"{len(data['posts'])} 篇文章", last_updated=last_updated,
             ),
             encoding="utf-8",
         )
+        sitemap_urls.append(f"{site_url}/archive/")
 
-        # 搜索索引：纯前端即时搜索
+        # 搜索索引：纯前端即时搜索，含全拼与首字母
         search_items = [
             {
                 "id": p["id"],
                 "title": post_title(p),
                 "text": p["text"],
+                "pinyin": pinyin_text(post_title(p) + " " + p["text"]),
                 "date": format_post_time(p["datetime"])[0],
                 "href": f"{site_url}/posts/{p['id']}.html",
             }
@@ -1091,6 +1504,7 @@ def build_site(
                 f'<div class="text-box content">{render_post_content(p)}</div>'
                 f'<div class="post-nav"><a class="id-chip" href="{site_url}/posts/{p["id"]}.html">#{p["id"]}</a>'
                 f'<a href="{html.escape(p["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文 ↗</a>'
+                f'<button id="share-btn" class="share-btn" type="button" aria-label="分享这篇文章">分享本文</button>'
                 f'</div>{pager}'
             )
             (tmp / "posts" / f"{p['id']}.html").write_text(
@@ -1102,12 +1516,22 @@ def build_site(
                     data["channel"],
                     active="",
                     og_image=p["photos"][0] if p["photos"] else og_image,
+                    body_attrs=f'data-site-url="{esc(site_url)}"',
+                    canonical_path=f"/posts/{p['id']}.html",
+                    published=p["datetime"],
+                    is_post=True,
+                    last_updated=last_updated,
                 ),
                 encoding="utf-8",
             )
+            sitemap_urls.append(f"{site_url}/posts/{p['id']}.html")
 
         (tmp / "rss.xml").write_text(render_rss(data, site_url), encoding="utf-8")
         (tmp / "feed.json").write_text(render_feed_json(data, site_url), encoding="utf-8")
+        (tmp / "sitemap.xml").write_text(
+            render_sitemap(sitemap_urls, datetime.now(timezone.utc).strftime("%Y-%m-%d")),
+            encoding="utf-8",
+        )
 
         if out_dir.exists():
             backup = Path(tempfile.mkdtemp(prefix="tg-old-", dir=str(out_dir.parent)))
