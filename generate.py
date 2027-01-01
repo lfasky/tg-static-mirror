@@ -13,7 +13,8 @@
 增量策略:
     - 每次抓第一页；有 cache/posts.json 且无新消息时直接复用全量缓存（每 15 分钟仅 1 次请求）
     - 首次运行或检测到新消息时，自动按 before 翻抓补全历史，最多 --max-pages 页
-    - 在线抓取全失败时用 cache/posts.json 或 cache/last_good.html 兜底；解析到 0 条时拒绝覆盖站点
+    - 在线抓取全失败时用 cache/posts.json 全量快照兜底；解析到 0 条时拒绝覆盖站点
+    - --check-only 模式仅抓第一页比对指纹，无变化则跳过全站构建，避免空转
 """
 
 import argparse
@@ -1632,6 +1633,55 @@ def build_site(
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+def post_fingerprint(post: dict) -> str:
+    """正文指纹：覆盖时间、文本与图片变化，用于 --check-only 快速探测。"""
+    payload = json.dumps(
+        [post.get("datetime", ""), post.get("text", ""), post.get("content", ""), post.get("photos", [])],
+        ensure_ascii=False, sort_keys=True,
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def quick_check(
+    channel: str,
+    hosts: list[str],
+    timeout: int,
+    cache_dir: Path,
+    out_dir: Path,
+) -> bool:
+    """只抓第一页并与 posts.json 比对，返回 True 表示需要完整重建。"""
+    posts_cache = cache_dir / "posts.json"
+    if not posts_cache.exists() or not (out_dir / "index.html").exists():
+        print("[check] cache or site missing, rebuild", flush=True)
+        return True
+    try:
+        cached = json.loads(posts_cache.read_text(encoding="utf-8"))
+    except (ValueError, OSError):
+        print("[check] cache unreadable, rebuild", flush=True)
+        return True
+    if not cached.get("scan_complete") or not cached.get("posts"):
+        print("[check] incomplete snapshot, rebuild", flush=True)
+        return True
+    first_html, _ = fetch_source(channel, hosts, timeout)
+    first = parse_channel(first_html, channel)
+    if not first["posts"]:
+        print("[check] empty first page, rebuild", flush=True)
+        return True
+    cached_map = {p["id"]: p for p in cached["posts"]}
+    changed = any(
+        p["id"] not in cached_map
+        or post_fingerprint(p) != post_fingerprint(cached_map[p["id"]])
+        for p in first["posts"]
+    )
+    title_changed = (first["title"] or channel) != (cached.get("title") or channel)
+    desc_changed = (first["description"] or "") != (cached.get("description") or "")
+    if changed or title_changed or desc_changed:
+        print(f"[check] changes detected (posts={changed}, title={title_changed}, desc={desc_changed}), rebuild", flush=True)
+        return True
+    print(f"[check] no changes in latest {len(first['posts'])} posts, skip build", flush=True)
+    return False
+
+
 def collect_data(
     channel: str,
     hosts: list[str],
@@ -1727,10 +1777,16 @@ def main() -> int:
     ap.add_argument("--max-pages", type=int, default=25, help="全量翻抓最大页数（每页约 20 条）")
     ap.add_argument("--no-media", action="store_true", help="跳过图片本地化，保留 Telegram CDN 链接")
     ap.add_argument("--media", action="store_true", help="离线夹具模式也强制下载图片")
+    ap.add_argument("--check-only", action="store_true",
+                    help="仅在线抓取首页并与缓存比对，无变化则跳过全站构建")
     args = ap.parse_args()
 
     cache_dir = Path(args.cache)
     try:
+        if args.check_only and not args.source:
+            if not quick_check(args.channel, DEFAULT_HOSTS, args.timeout, cache_dir, Path(args.out)):
+                return 0
+
         if args.source:
             data, first_html = collect_data(
                 args.channel, DEFAULT_HOSTS, args.timeout, args.max_pages,
@@ -1746,7 +1802,6 @@ def main() -> int:
                 source_label = "在线抓取"
             except RuntimeError as exc:
                 posts_cache = cache_dir / "posts.json"
-                html_cache = cache_dir / "last_good.html"
                 if posts_cache.exists():
                     cached = json.loads(posts_cache.read_text(encoding="utf-8"))
                     print(f"[warn] 在线抓取失败，使用全量快照重建: {exc}", file=sys.stderr)
@@ -1756,13 +1811,8 @@ def main() -> int:
                         "description": cached.get("description") or "",
                         "posts": cached.get("posts", []),
                     }
-                    first_html = html_cache.read_text(encoding="utf-8") if html_cache.exists() else ""
+                    first_html = ""
                     source_label = str(posts_cache)
-                elif html_cache.exists():
-                    print(f"[warn] 在线抓取失败，使用上次成功快照重建: {exc}", file=sys.stderr)
-                    first_html = html_cache.read_text(encoding="utf-8")
-                    data = parse_channel(first_html, args.channel)
-                    source_label = str(html_cache)
                 else:
                     raise
 
@@ -1796,8 +1846,6 @@ def main() -> int:
             (cache_dir / "posts.json").write_text(
                 json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
             )
-            if first_html:
-                (cache_dir / "last_good.html").write_text(first_html, encoding="utf-8")
         print(f"OK: 来源 {source_label}，生成 {len(data['posts'])} 条消息 -> {args.out}")
         return 0
     except Exception as exc:
