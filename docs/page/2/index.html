@@ -11,14 +11,19 @@
 <meta property="og:title" content="IXIC · 第 2 页">
 <meta property="og:description" content="IXIC · 第 2 页 · Telegram 频道静态镜像">
 <meta property="og:url" content="https://tg.ixic.eu.org/page/2/">
-<meta property="og:image" content="https://tg.ixic.eu.org/media/432683ca19fae8e5.jpg">
+<meta property="og:image" content="https://tg.ixic.eu.org/media/67281b8af1a907a7.jpg">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="IXIC · 第 2 页">
 <meta name="twitter:description" content="IXIC · 第 2 页 · Telegram 频道静态镜像">
-<meta name="twitter:image" content="https://tg.ixic.eu.org/media/432683ca19fae8e5.jpg">
+<meta name="twitter:image" content="https://tg.ixic.eu.org/media/67281b8af1a907a7.jpg">
 <link rel="canonical" href="https://tg.ixic.eu.org/page/2/">
 <link rel="alternate" type="application/rss+xml" title="IXIC · 第 2 页" href="https://tg.ixic.eu.org/rss.xml">
+<link rel="manifest" href="https://tg.ixic.eu.org/manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="apple-touch-icon" href="https://tg.ixic.eu.org/icon-192.png">
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>📡</text></svg>">
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "WebSite", "name": "IXIC · 第 2 页", "url": "https://tg.ixic.eu.org/", "description": "IXIC · 第 2 页 · Telegram 频道静态镜像"}</script>
 <script>(function(){try{var t=localStorage.getItem('ixic-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}catch(e){}})();</script>
 <style>
 /* Apple HIG / apple.com 风格：SF 字体栈、克制留白、内容优先、无装饰性阴影 */
@@ -131,6 +136,13 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
 .post-nav a { color:var(--fg-tertiary); }
 .post-nav a:hover { color:var(--link); }
 .post-nav .id-chip { font-variant-numeric:tabular-nums; }
+.share-btn { min-height:36px; padding:0 14px; border:1px solid var(--line);
+  border-radius:980px; background:var(--bg-subtle); color:var(--link);
+  font:inherit; font-size:13px; cursor:pointer; }
+.share-btn:hover { background:var(--fill-hover); }
+.share-btn:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (max-width:600px) { .share-btn { min-height:44px; } }
+.kbd-active { box-shadow:0 0 0 2px var(--accent); border-radius:12px; }
 
 /* 灯箱：全屏深色磨砂 + 44px 控制按钮（HIG 最小点击目标） */
 .lightbox { position:fixed; inset:0; padding:0; border:0; background:transparent;
@@ -164,6 +176,16 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
 .pg-dots { color:var(--fg-tertiary); padding:0 4px; }
 .page-bar .pg-archive { display:inline-block; margin-top:18px; font-size:13px; color:var(--link); }
 .page-bar .pg-archive:hover { text-decoration:underline; }
+/* 每页条数选择：原生 select，贴合 iOS 滚轮与 Apple HIG 触控尺寸 */
+.pg-size-row { display:flex; justify-content:center; align-items:center; gap:8px;
+  margin:0 0 16px; font-size:13px; color:var(--fg-tertiary); }
+.pg-size-select { appearance:none; -webkit-appearance:none; min-height:36px; padding:0 30px 0 12px;
+  font:inherit; font-size:13px; color:var(--fg); background:var(--fill) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%236e6e73' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 11px center;
+  border:0; border-radius:980px; cursor:pointer; outline:none; }
+.pg-size-select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media (max-width:600px) {
+  .pg-size-select { min-height:44px; }
+}
 
 /* 独立文章页 */
 .post-header { margin:44px 0 8px; padding-bottom:24px; border-bottom:1px solid var(--line-soft); }
@@ -184,8 +206,16 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
   border-radius:980px; background:var(--bg-subtle); color:var(--fg-secondary); }
 .month-nav a:hover { background:var(--fill-hover); color:var(--fg); text-decoration:none; }
 .archive-month { margin:0 0 40px; scroll-margin-top:76px; }
-.archive-month h2 { font-size:24px; font-weight:600; letter-spacing:-.018em;
-  margin:0 0 8px; padding-bottom:10px; border-bottom:1px solid var(--line-soft); color:var(--fg); }
+.archive-month summary { display:flex; align-items:center; gap:10px; cursor:pointer;
+  list-style:none; padding:0 0 10px; border-bottom:1px solid var(--line-soft);
+  font-size:24px; font-weight:600; letter-spacing:-.018em; color:var(--fg); }
+.archive-month summary::-webkit-details-marker { display:none; }
+.archive-month summary::before { content:'▸'; font-size:14px; color:var(--fg-tertiary);
+  transition:transform .16s; }
+.archive-month[open] summary::before { transform:rotate(90deg); }
+.month-name { font-variant-numeric:tabular-nums; }
+.month-count { font-size:12px; font-weight:500; letter-spacing:0;
+  padding:2px 10px; border-radius:980px; background:var(--bg-subtle); color:var(--fg-secondary); }
 .archive-row { display:flex; gap:16px; align-items:baseline; padding:10px 8px;
   border-bottom:1px solid var(--line-soft); font-size:15px; }
 .archive-row:hover { background:var(--bg-subtle); }
@@ -231,7 +261,7 @@ footer a:hover { color:var(--fg); }
 }
 </style>
 </head>
-<body data-index="../../search-index.json" data-hide-on-search="main-list,page-bar">
+<body data-index="../../search-index.json" data-hide-on-search="main-list,page-bar" data-site-url="https://tg.ixic.eu.org" data-start="20" data-total="117">
 <nav class="global-nav" aria-label="站点导航">
   <div class="global-nav-inner">
     <a href="https://tg.ixic.eu.org/" style="font-weight:600;color:var(--fg)">IXIC · 第 2 页</a>
@@ -252,32 +282,32 @@ footer a:hover { color:var(--fg); }
   </div>
   
 </header>
-<section class="search-panel"><div class="search-wrap"><span class="search-icon" aria-hidden="true">⌕</span><input id="q" class="search-input" type="search" placeholder="搜索文章标题或正文…" aria-label="搜索文章" autocomplete="off"><button id="search-clear" class="search-clear" type="button" aria-label="清空搜索" hidden>✕</button><kbd class="search-kbd" aria-hidden="true">/</kbd></div><div id="search-meta" class="search-meta" aria-live="polite"></div><div id="search-hits" hidden></div></section>
+<section class="search-panel"><div class="search-wrap"><span class="search-icon" aria-hidden="true">⌕</span><input id="q" class="search-input" type="search" placeholder="搜索标题、正文或拼音，空格组合多词…" aria-label="搜索文章" autocomplete="off"><button id="search-clear" class="search-clear" type="button" aria-label="清空搜索" hidden>✕</button><kbd class="search-kbd" aria-hidden="true">/</kbd></div><div id="search-meta" class="search-meta" aria-live="polite"></div><div id="search-hits" hidden></div></section>
 <main>
 <div id="main-list">
 <p class="list-heading">第 2 页 · 更早的文章<span class="count-chip">共 117 篇</span></p>
-<article class="item" id="post-155"><div class="time-box"><time datetime="2025-08-09T21:06:28+00:00" title="2025年8月10日 周日 05:06">2025-08-10 周日 <span class="t-clock">05:06</span></time></div><div class="text-box content"><a href="https://www.czzy77.com/" rel="noopener noreferrer" target="_blank">厂长资源：https://www.czzy77.com/</a><br/><a href="https://www.akys.info/" rel="noopener noreferrer" target="_blank">爱看影视：https://www.akys.info/</a><br/><a href="https://myd04.com/" rel="noopener noreferrer" target="_blank">美益达影视：https://myd04.com/</a><br/><a href="https://wantwatch.me/" rel="noopener noreferrer" target="_blank">魔法解析：https://wantwatch.me/</a><br/><a href="https://www.jiaozi.me/" rel="noopener noreferrer" target="_blank">饺子影视：https://www.jiaozi.me/</a><br/><a href="https://www.ziziys.com/" rel="noopener noreferrer" target="_blank">子子影视：https://www.ziziys.com/</a><br/><br/>佬友分享的：<br/><a href="https://www.xlys01.com/" rel="noopener noreferrer" target="_blank">修罗影视：https://www.xlys01.com/</a><br/><br/><a href="https://www.nivod.vip/" rel="noopener noreferrer" target="_blank">泥视频：https://www.nivod.vip/</a><br/><br/><a href="https://www.6umkq9b.com/" rel="noopener noreferrer" target="_blank">金牌影院：https://www.6umkq9b.com/</a><br/><br/><a href="https://www.duboku.tv/" rel="noopener noreferrer" target="_blank">独播库：https://www.duboku.tv/</a><br/><br/><a href="https://www.jukankan.tv/" rel="noopener noreferrer" target="_blank">剧集TV：https://www.jukankan.tv/</a><br/><a href="https://www.netflixgc.com/" rel="noopener noreferrer" target="_blank">奈飞工厂：https://www.netflixgc.com/</a><br/><br/><a href="https://ddys.info/" rel="noopener noreferrer" target="_blank">低端影视：https://ddys.info/</a><br/><a href="https://www.libvio.vip/" rel="noopener noreferrer" target="_blank">LIVIBO：https://www.libvio.vip/</a><br/><a href="https://www.subaibaiys.com/" rel="noopener noreferrer" target="_blank">素白白影视：https://www.subaibaiys.com/</a><br/><a href="https://www.hanjukankan.com/" rel="noopener noreferrer" target="_blank">韩剧看看：https://www.hanjukankan.com/</a><br/><br/><a href="https://darkvod.com/" rel="noopener noreferrer" target="_blank">黑夜影视：https://darkvod.com/</a><br/><br/><a href="https://www.qdm66.com/" rel="noopener noreferrer" target="_blank">趣动漫：https://www.qdm66.com/</a><br/><br/><a href="https://www.iyf.lv/" rel="noopener noreferrer" target="_blank">爱壹帆：https://www.iyf.lv/</a><br/><br/><a href="https://kuangren.us/" rel="noopener noreferrer" target="_blank">看片狂人：https://kuangren.us/</a><br/><br/><a href="https://huaren.live/" rel="noopener noreferrer" target="_blank">华人直播（需翻墙）：https://huaren.live/</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/155.html">#155</a><a href="https://t.me/ixicxx/155" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-154"><div class="time-box"><time datetime="2025-07-26T22:45:15+00:00" title="2025年7月27日 周日 06:45">2025-07-27 周日 <span class="t-clock">06:45</span></time></div><div class="text-box content">#视频 #下载 #网站<b><br/>名称：DLBunny<br/><br/>介绍：<br/></b>1.去除烦人水印，下载TikTok/Youtube高清视频<br/>2.覆盖多平台，支持超多格式，所有画质一键保存<br/>3.完全免费无限次使用，无需注册，操作极简，非常实用<b><br/><br/></b><a href="https://www.dlbunny.com/zh-CN" rel="noopener noreferrer" target="_blank"><b>网站：</b></a><a href="https://www.dlbunny.com/zh-CN" rel="noopener noreferrer" target="_blank">直达链接</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/154.html">#154</a><a href="https://t.me/ixicxx/154" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-153"><div class="time-box"><time datetime="2025-07-23T05:49:15+00:00" title="2025年7月23日 周三 13:49">2025-07-23 周三 <span class="t-clock">13:49</span></time></div><div class="text-box content"><b>Tubly Downloader</b> <br/><br/>一款浏览器扩展，支持在YouTube页面上直接一键下载视频与音频，无需额外软件或跳转到第三方网站。它能以最高4K乃至8K分辨率保存视频，也能将任何视频快速转换为320kbps MP3<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="https://tubly.download/zh/index.html" rel="noopener noreferrer" target="_blank">点击获取</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/153.html">#153</a><a href="https://t.me/ixicxx/153" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-152"><div class="time-box"><time datetime="2025-07-07T15:18:18+00:00" title="2025年7月7日 周一 23:18">2025-07-07 周一 <span class="t-clock">23:18</span></time></div><div class="text-box content"><a href="https://aiimageeditor.me/zh/ai-image-enhancement" rel="noopener noreferrer" target="_blank">变清晰</a><b><br/></b>利用AI图像增强技术，快速提升图片清晰度与细节，适用于模糊照片、旧照片修复等多场景。<div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/152.html">#152</a><a href="https://t.me/ixicxx/152" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-149"><div class="time-box"><time datetime="2025-07-02T19:11:05+00:00" title="2025年7月3日 周四 03:11">2025-07-03 周四 <span class="t-clock">03:11</span></time></div><div class="text-box content"><b>XCloud音乐概述<br/></b>XCloud音乐是一款集成多家主流音源的在线音乐播放器，为用户提供一站式音乐播放、搜索、收藏与歌单管理体验。平台覆盖网易云音乐、酷我音乐与JOOX等资源，支持网页端与移动设备访问，无需安装客户端即可畅听百万曲库，提供“省流[128kbps]”“标准[192kbps]”“极高[320kbps]”与“无损[740kbps]”四档码率，根据网络与设备灵活切换，支持各种音质下载。<br/><a href="https://www.ahhhhfs.com/wp-content/uploads/2025/07/XCloud%E9%9F%B3%E4%B9%90%EF%BC%9A%E5%A4%9A%E6%BA%90%E5%9C%A8%E7%BA%BF%E6%92%AD%E6%94%BE%E5%99%A8%EF%BC%8C%E7%95%85%E4%BA%AB%E9%AB%98%E5%93%81%E8%B4%A8%E9%9F%B3%E4%B9%90.jpg" rel="noopener noreferrer" target="_blank">￼</a><br/><b>XCloud音乐核心功能<br/>多音源整合</b>：兼容网易云、酷我与JOOX等主流平台，自动切换备用音源，保证播放稳定。<br/><b>丰富音质选择</b>：提供“省流[128kbps]”“标准[192kbps]”“极高[320kbps]”与“无损[740kbps]”四档码率，根据网络与设备灵活切换。<br/><b>歌单与收藏管理</b>：支持歌曲收藏、导入外部歌单及按榜单排名一键收藏，轻松整理音乐列表。<br/><b>下载与离线</b>：右键或播放后点击下载，即可获取歌曲文件；安卓用户也可通过网页端下载。<br/><b>用户体验优化<br/></b>XCloud音乐不断通过更新迭代提升稳定性与兼容性，让使用流程更贴合多终端需求。<br/><b>动态更新与榜单<br/></b>新增官方日更榜单，包括网易云“飙升”“新歌”“原创”“热歌”多种榜单，另增说唱、电音、欧美热歌、Billboard、Beatport、韩语与UK榜等多元排行。<br/>歌手名及多人合作项可一键点击，直接查看该艺术家或单人合作作品搜索结果。<br/><b>兼容性与稳定性<br/></b>iOS端：解决后台播放跳曲、进度条与显示不同步等问题，优化系统播放器表现。<br/>随机播放与循环逻辑稳定，避免重复当前曲目。<br/>移动端音量控件调整为使用实体键，简化页面视觉干扰。<br/><b>XCloud音乐官网地址<br/></b><a href="https://music.xcloudv.top/" rel="noopener noreferrer" target="_blank">地址：https://music.xcloudv.top/</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/149.html">#149</a><a href="https://t.me/ixicxx/149" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-148"><div class="time-box"><time datetime="2025-07-02T19:08:36+00:00" title="2025年7月3日 周四 03:08">2025-07-03 周四 <span class="t-clock">03:08</span></time></div><div class="text-box content"><b>XDown.app官网地址<br/></b>使用XDown.app，即可轻松实现Twitter（X）多媒体内容的自由保存与离线分享，体验前所未有的便捷。<br/><a href="https://xdown.app/zh-cn" rel="noopener noreferrer" target="_blank">官网地址：https://xdown.app/zh-cn</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/148.html">#148</a><a href="https://t.me/ixicxx/148" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-146"><div class="time-box"><time datetime="2025-06-29T21:17:16+00:00" title="2025年6月30日 周一 05:17">2025-06-30 周一 <span class="t-clock">05:17</span></time></div><div class="text-box content"><a href="https://www.limin.studio/2024/11/03/pan1/#" rel="noopener noreferrer" target="_blank"><b>利用</b></a><a href="https://www.limin.studio/2024/11/03/pan1/#" rel="noopener noreferrer" target="_blank">Cloudflare R2 + Workers</a><a href="https://www.limin.studio/2024/11/03/pan1/#" rel="noopener noreferrer" target="_blank"><b>搭建在线网盘，不限速，不用注册账号，不被墙</b></a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/146.html">#146</a><a href="https://t.me/ixicxx/146" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-145"><div class="time-box"><time datetime="2025-06-24T19:05:19+00:00" title="2025年6月25日 周三 03:05">2025-06-25 周三 <span class="t-clock">03:05</span></time></div><div class="text-box content"><b>磁力链接在线播放</b> <br/><br/>全程浏览器操作，适合任何端，直接复制磁力链接丢进去，免费解析，不限制大小，解析后可以直接下载到本地，也可以在线观看………<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="https://webtor.io/" rel="noopener noreferrer" target="_blank">点击获取</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/145.html">#145</a><a href="https://t.me/ixicxx/145" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-144"><div class="time-box"><time datetime="2025-06-20T13:08:59+00:00" title="2025年6月20日 周五 21:08">2025-06-20 周五 <span class="t-clock">21:08</span></time></div><div class="text-box content"><i class="emoji"><b>🔖</b></i> <b>Magic Eraser | 在线照片修改神器，免费去水印、去杂物、去文字</b><br/><br/>直接上 <b>Magic Eraser</b>，<b>在线一键擦除图中不想要的东西</b>，支持<b>水印、路人、文字、杂物等精准删除</b>，放大调笔刷精修，<b>输出画质无损还完全免费</b>，支持 <b>JPG/PNG</b> 等格式，适用电商图、证件照、摄影图，难得的良心工具<br/><br/>　建议废片试试，涂一涂删一删，分分钟变成可发图<br/><br/><i class="emoji"><b>📬</b></i> <a href="https://magiceraser.pro/zh" rel="noopener noreferrer" target="_blank">官网</a><br/><br/>标签：#图片 #照片 #去水印 #在线照片编辑 #MagicEraser<div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/144.html">#144</a><a href="https://t.me/ixicxx/144" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-143"><div class="time-box"><time datetime="2025-06-19T16:42:27+00:00" title="2025年6月20日 周五 00:42">2025-06-20 周五 <span class="t-clock">00:42</span></time></div><div class="text-box content"><b>SeedHub</b> <br/><br/>免费全网影视分享站，以各大网盘和磁力的分享形式，画质最高可选4K原盘杜比<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="https://www.seedhub.cc/" rel="noopener noreferrer" target="_blank">点击获取</a><b><br/><br/></b><b>#影视</b><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/143.html">#143</a><a href="https://t.me/ixicxx/143" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-142"><div class="time-box"><time datetime="2025-06-19T16:40:25+00:00" title="2025年6月20日 周五 00:40">2025-06-20 周五 <span class="t-clock">00:40</span></time></div><div class="text-box content"><b>Spotify声破天在线解析</b> <br/><br/>亲测有效，打开Spotify选择你要下载的歌曲，点击分享复制链接，然后粘贴到下载界面，秒解析<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="https://spotimate.io/en" rel="noopener noreferrer" target="_blank">点击获取</a><b><br/><br/></b><b>#音乐</b><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/142.html">#142</a><a href="https://t.me/ixicxx/142" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-141"><div class="time-box"><time datetime="2025-06-16T16:42:12+00:00" title="2025年6月17日 周二 00:42">2025-06-17 周二 <span class="t-clock">00:42</span></time></div><div class="text-box content">一键免费下载YouTube视频 支持8K高清、多格式转换、无水印保存： <a href="http://yt1d.top/" rel="noopener noreferrer" target="_blank">yt1d.top</a> #视频下载 #YouTube<br/><br/><a href="http://yt1d.top/" rel="noopener noreferrer" target="_blank">yt1d.top</a> 提供下载YouTube视频一站式解决方案，不仅免费使用，还支持高达8K的高清视频下载、音频提取和图片保存，兼容多种格式，速度快、无水印<br/><br/><a href="https://yt1d.top/zh-cn" rel="noopener noreferrer" target="_blank">https://yt1d.top/zh-cn</a><button class="photo-btn" type="button" data-lb="lb-141" popovertarget="lb-141" popovertargetaction="show" aria-label="点击查看大图"><img src="/media/cda7a6dfd2090d81.jpg" alt="一键免费下载YouTube视频 支持8K高清、多格式转换、无水印保存： yt1d.top #视频下载 #YouTube yt1d.top 提供下载YouTube视频一站式解决方案，不仅免费使用，还支持高达8K的高清视频下载、音频提取和图片保" loading="eager" fetchpriority="high"></button><div id="lb-141" class="lightbox" popover><button class="lb-close" type="button" popovertarget="lb-141" popovertargetaction="hide" aria-label="关闭">✕</button><button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button><img class="lb-img" src="/media/cda7a6dfd2090d81.jpg" alt="一键免费下载YouTube视频 支持8K高清、多格式转换、无水印保存： yt1d.top #视频下载 #YouTube yt1d.top 提供下载YouTube视频一站式解决方案，不仅免费使用，还支持高达8K的高清视频下载、音频提取和图片保"><button class="lb-nav lb-next" type="button" aria-label="下一张">›</button><span class="lb-count"></span></div><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/141.html">#141</a><a href="https://t.me/ixicxx/141" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-140"><div class="time-box"><time datetime="2025-06-15T16:35:35+00:00" title="2025年6月16日 周一 00:35">2025-06-16 周一 <span class="t-clock">00:35</span></time></div><div class="text-box content"><b>BiliBili ShadowReplay</b> <br/><br/><b>一个缓存直播并进行实时编辑投稿的工具。通过划定时间区间，并编辑简单的必需信息，即可完成直播切片以及投稿，将整个流程压缩到分钟级</b><br/><br/><b>同时，也支持对缓存的历史直播进行回放，以及相同的切片编辑投稿处理流程</b><br/><br/>目前仅支持 B 站和抖音平台的直播<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="http://bsr.xinrea.cn/" rel="noopener noreferrer" target="_blank">点击获取</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/140.html">#140</a><a href="https://t.me/ixicxx/140" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-139"><div class="time-box"><time datetime="2025-06-11T17:14:57+00:00" title="2025年6月12日 周四 01:14">2025-06-12 周四 <span class="t-clock">01:14</span></time></div><div class="text-box content"><a href="https://apps.microsoft.com/detail/9nb0h051m4v4?hl=zh-CN&amp;amp;gl=CN" rel="noopener noreferrer" target="_blank">小幻影视</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/139.html">#139</a><a href="https://t.me/ixicxx/139" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-138"><div class="time-box"><time datetime="2025-06-11T16:50:12+00:00" title="2025年6月12日 周四 00:50">2025-06-12 周四 <span class="t-clock">00:50</span></time></div><div class="text-box content"><a href="https://raw.githubusercontent.com/snakem982/proxypool/main/source/v2ray.txt" rel="noopener noreferrer" target="_blank">https://raw.githubusercontent.com/snakem982/proxypool/main/source/v2ray.txt</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/138.html">#138</a><a href="https://t.me/ixicxx/138" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-137"><div class="time-box"><time datetime="2025-05-23T16:19:40+00:00" title="2025年5月24日 周六 00:19">2025-05-24 周六 <span class="t-clock">00:19</span></time></div><div class="text-box content"><a href="https://magiceraser.pro/zh" rel="noopener noreferrer" target="_blank">magiceraser</a><b><br/>轻松从在线照片中删除物体、人物、文本<br/></b>MagicEraser.Pro 提供<b>无限免费</b>轻松移除物体。<div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/137.html">#137</a><a href="https://t.me/ixicxx/137" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-136"><div class="time-box"><time datetime="2025-05-22T12:56:03+00:00" title="2025年5月22日 周四 20:56">2025-05-22 周四 <span class="t-clock">20:56</span></time></div><div class="text-box content"><i class="emoji"><b>✨</b></i><b>亿苯正经的Alist库</b><br/><br/>全站资源约10T，不限速，观影流畅，强推！<br/><br/><b>网址：</b><a href="https://pan.lm379.cn/" rel="noopener noreferrer" target="_blank">https://pan.lm379.cn</a><br/><b>备用：</b><a href="https://cloud.lm379.cn/" rel="noopener noreferrer" target="_blank">https://cloud.lm379.cn</a><br/><br/><b>Webdav配置</b>：<br/><blockquote>url: <a href="https://pan.lm379.cn/dav/" rel="noopener noreferrer" target="_blank">https://pan.lm379.cn/dav/</a><br/>user: public_dav<br/>password: public<br/>port: 443</blockquote><br/><blockquote>url: <a href="https://cloud.lm379.cn/dav/" rel="noopener noreferrer" target="_blank">https://cloud.lm379.cn/dav/</a><br/>user: public_dav<br/>password: public<br/>port: 443</blockquote><br/><b>部分软件Webdav挂载示例看评论区。</b><br/><br/><i class="emoji"><b>🏷</b></i>标签： #分享 #资源<button class="photo-btn" type="button" data-lb="lb-136" popovertarget="lb-136" popovertargetaction="show" aria-label="点击查看大图"><img src="/media/5b21efa8c7300f8a.jpg" alt="✨ 亿苯正经的Alist库 全站资源约10T，不限速，观影流畅，强推！ 网址： https://pan.lm379.cn 备用： https://cloud.lm379.cn Webdav配置 ： url: https://pan.lm37" loading="eager" fetchpriority="high"></button><div id="lb-136" class="lightbox" popover><button class="lb-close" type="button" popovertarget="lb-136" popovertargetaction="hide" aria-label="关闭">✕</button><button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button><img class="lb-img" src="/media/5b21efa8c7300f8a.jpg" alt="✨ 亿苯正经的Alist库 全站资源约10T，不限速，观影流畅，强推！ 网址： https://pan.lm379.cn 备用： https://cloud.lm379.cn Webdav配置 ： url: https://pan.lm37"><button class="lb-nav lb-next" type="button" aria-label="下一张">›</button><span class="lb-count"></span></div><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/136.html">#136</a><a href="https://t.me/ixicxx/136" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-135"><div class="time-box"><time datetime="2025-05-21T16:54:07+00:00" title="2025年5月22日 周四 00:54">2025-05-22 周四 <span class="t-clock">00:54</span></time></div><div class="text-box content">#网站打包 <b><br/></b><i class="emoji"><b>🟠</b></i><b>名称：PakePlus<br/><br/></b><i class="emoji"><b>🟢</b></i><b>介绍：<br/></b>1.网页转桌面/手机应用，轻量封装支持多平台运行<br/>2.集成窗口管理，系统托盘，快捷键与插件扩展等功能<br/>3.开源免费，Rust驱动高性能，自动构建静默更新无感升级<br/><b><br/><i class="emoji"><b>💻</b></i></b><a href="https://www.pakeplus.com/" rel="noopener noreferrer" target="_blank"><b>网站：直达链接</b></a><button class="photo-btn" type="button" data-lb="lb-135" popovertarget="lb-135" popovertargetaction="show" aria-label="点击查看大图"><img src="/media/d8a2f2a49caab5e1.jpg" alt="#网站打包 🟠 名称：PakePlus 🟢 介绍： 1.网页转桌面/手机应用，轻量封装支持多平台运行 2.集成窗口管理，系统托盘，快捷键与插件扩展等功能 3.开源免费，Rust驱动高性能，自动构建静默更新无感升级 💻 网站：直达链接" loading="eager" fetchpriority="high"></button><div id="lb-135" class="lightbox" popover><button class="lb-close" type="button" popovertarget="lb-135" popovertargetaction="hide" aria-label="关闭">✕</button><button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button><img class="lb-img" src="/media/d8a2f2a49caab5e1.jpg" alt="#网站打包 🟠 名称：PakePlus 🟢 介绍： 1.网页转桌面/手机应用，轻量封装支持多平台运行 2.集成窗口管理，系统托盘，快捷键与插件扩展等功能 3.开源免费，Rust驱动高性能，自动构建静默更新无感升级 💻 网站：直达链接"><button class="lb-nav lb-next" type="button" aria-label="下一张">›</button><span class="lb-count"></span></div><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/135.html">#135</a><a href="https://t.me/ixicxx/135" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-132"><div class="time-box"><time datetime="2025-05-11T12:37:24+00:00" title="2025年5月11日 周日 20:37">2025-05-11 周日 <span class="t-clock">20:37</span></time></div><div class="text-box content"><a href="https://remove.photos/zh-cn/" rel="noopener noreferrer" target="_blank">remove photos</a>：在线 一键 抠图 工具，完全 免费，无需登录。<br/><br/>支持3秒自动 去除背景，快速获取透明背景图，替换背景，还可以自定义背景，背景虚化 和黑白等滤镜效果。<div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/132.html">#132</a><a href="https://t.me/ixicxx/132" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
-<article class="item" id="post-131"><div class="time-box"><time datetime="2025-05-08T22:51:39+00:00" title="2025年5月9日 周五 06:51">2025-05-09 周五 <span class="t-clock">06:51</span></time></div><div class="text-box content">释放网页内容的无限可能<br/>codebox 是您的智能浏览助手，支持多个主流平台，提供一键复制代码、下载文章、去除烦人弹窗等功能，让您的浏览体验更加流畅自在。<br/>免费安装 codebox<br/><a href="https://code-box.fun/docs" rel="noopener noreferrer" target="_blank">了解更多功能</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/131.html">#131</a><a href="https://t.me/ixicxx/131" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-155"><div class="time-box"><time datetime="2025-08-09T21:06:28+00:00" title="2025年8月10日 周日 05:06">2025-08-10 周日 <span class="t-clock">05:06</span></time></div><div class="text-box content"><a href="https://www.czzy77.com/" rel="noopener noreferrer" target="_blank">厂长资源：https://www.czzy77.com/</a><br/><a href="https://www.akys.info/" rel="noopener noreferrer" target="_blank">爱看影视：https://www.akys.info/</a><br/><a href="https://myd04.com/" rel="noopener noreferrer" target="_blank">美益达影视：https://myd04.com/</a><br/><a href="https://wantwatch.me/" rel="noopener noreferrer" target="_blank">魔法解析：https://wantwatch.me/</a><br/><a href="https://www.jiaozi.me/" rel="noopener noreferrer" target="_blank">饺子影视：https://www.jiaozi.me/</a><br/><a href="https://www.ziziys.com/" rel="noopener noreferrer" target="_blank">子子影视：https://www.ziziys.com/</a><br/><br/>佬友分享的：<br/><a href="https://www.xlys01.com/" rel="noopener noreferrer" target="_blank">修罗影视：https://www.xlys01.com/</a><br/><br/><a href="https://www.nivod.vip/" rel="noopener noreferrer" target="_blank">泥视频：https://www.nivod.vip/</a><br/><br/><a href="https://www.6umkq9b.com/" rel="noopener noreferrer" target="_blank">金牌影院：https://www.6umkq9b.com/</a><br/><br/><a href="https://www.duboku.tv/" rel="noopener noreferrer" target="_blank">独播库：https://www.duboku.tv/</a><br/><br/><a href="https://www.jukankan.tv/" rel="noopener noreferrer" target="_blank">剧集TV：https://www.jukankan.tv/</a><br/><a href="https://www.netflixgc.com/" rel="noopener noreferrer" target="_blank">奈飞工厂：https://www.netflixgc.com/</a><br/><br/><a href="https://ddys.info/" rel="noopener noreferrer" target="_blank">低端影视：https://ddys.info/</a><br/><a href="https://www.libvio.vip/" rel="noopener noreferrer" target="_blank">LIVIBO：https://www.libvio.vip/</a><br/><a href="https://www.subaibaiys.com/" rel="noopener noreferrer" target="_blank">素白白影视：https://www.subaibaiys.com/</a><br/><a href="https://www.hanjukankan.com/" rel="noopener noreferrer" target="_blank">韩剧看看：https://www.hanjukankan.com/</a><br/><br/><a href="https://darkvod.com/" rel="noopener noreferrer" target="_blank">黑夜影视：https://darkvod.com/</a><br/><br/><a href="https://www.qdm66.com/" rel="noopener noreferrer" target="_blank">趣动漫：https://www.qdm66.com/</a><br/><br/><a href="https://www.iyf.lv/" rel="noopener noreferrer" target="_blank">爱壹帆：https://www.iyf.lv/</a><br/><br/><a href="https://kuangren.us/" rel="noopener noreferrer" target="_blank">看片狂人：https://kuangren.us/</a><br/><br/><a href="https://huaren.live/" rel="noopener noreferrer" target="_blank">华人直播（需翻墙）：https://huaren.live/</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/155.html?from=/page/2/">#155</a><a href="https://t.me/ixicxx/155" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-154"><div class="time-box"><time datetime="2025-07-26T22:45:15+00:00" title="2025年7月27日 周日 06:45">2025-07-27 周日 <span class="t-clock">06:45</span></time></div><div class="text-box content">#视频 #下载 #网站<b><br/>名称：DLBunny<br/><br/>介绍：<br/></b>1.去除烦人水印，下载TikTok/Youtube高清视频<br/>2.覆盖多平台，支持超多格式，所有画质一键保存<br/>3.完全免费无限次使用，无需注册，操作极简，非常实用<b><br/><br/></b><a href="https://www.dlbunny.com/zh-CN" rel="noopener noreferrer" target="_blank"><b>网站：</b></a><a href="https://www.dlbunny.com/zh-CN" rel="noopener noreferrer" target="_blank">直达链接</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/154.html?from=/page/2/">#154</a><a href="https://t.me/ixicxx/154" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-153"><div class="time-box"><time datetime="2025-07-23T05:49:15+00:00" title="2025年7月23日 周三 13:49">2025-07-23 周三 <span class="t-clock">13:49</span></time></div><div class="text-box content"><b>Tubly Downloader</b> <br/><br/>一款浏览器扩展，支持在YouTube页面上直接一键下载视频与音频，无需额外软件或跳转到第三方网站。它能以最高4K乃至8K分辨率保存视频，也能将任何视频快速转换为320kbps MP3<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="https://tubly.download/zh/index.html" rel="noopener noreferrer" target="_blank">点击获取</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/153.html?from=/page/2/">#153</a><a href="https://t.me/ixicxx/153" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-152"><div class="time-box"><time datetime="2025-07-07T15:18:18+00:00" title="2025年7月7日 周一 23:18">2025-07-07 周一 <span class="t-clock">23:18</span></time></div><div class="text-box content"><a href="https://aiimageeditor.me/zh/ai-image-enhancement" rel="noopener noreferrer" target="_blank">变清晰</a><b><br/></b>利用AI图像增强技术，快速提升图片清晰度与细节，适用于模糊照片、旧照片修复等多场景。<div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/152.html?from=/page/2/">#152</a><a href="https://t.me/ixicxx/152" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-149"><div class="time-box"><time datetime="2025-07-02T19:11:05+00:00" title="2025年7月3日 周四 03:11">2025-07-03 周四 <span class="t-clock">03:11</span></time></div><div class="text-box content"><b>XCloud音乐概述<br/></b>XCloud音乐是一款集成多家主流音源的在线音乐播放器，为用户提供一站式音乐播放、搜索、收藏与歌单管理体验。平台覆盖网易云音乐、酷我音乐与JOOX等资源，支持网页端与移动设备访问，无需安装客户端即可畅听百万曲库，提供“省流[128kbps]”“标准[192kbps]”“极高[320kbps]”与“无损[740kbps]”四档码率，根据网络与设备灵活切换，支持各种音质下载。<br/><a href="https://www.ahhhhfs.com/wp-content/uploads/2025/07/XCloud%E9%9F%B3%E4%B9%90%EF%BC%9A%E5%A4%9A%E6%BA%90%E5%9C%A8%E7%BA%BF%E6%92%AD%E6%94%BE%E5%99%A8%EF%BC%8C%E7%95%85%E4%BA%AB%E9%AB%98%E5%93%81%E8%B4%A8%E9%9F%B3%E4%B9%90.jpg" rel="noopener noreferrer" target="_blank">￼</a><br/><b>XCloud音乐核心功能<br/>多音源整合</b>：兼容网易云、酷我与JOOX等主流平台，自动切换备用音源，保证播放稳定。<br/><b>丰富音质选择</b>：提供“省流[128kbps]”“标准[192kbps]”“极高[320kbps]”与“无损[740kbps]”四档码率，根据网络与设备灵活切换。<br/><b>歌单与收藏管理</b>：支持歌曲收藏、导入外部歌单及按榜单排名一键收藏，轻松整理音乐列表。<br/><b>下载与离线</b>：右键或播放后点击下载，即可获取歌曲文件；安卓用户也可通过网页端下载。<br/><b>用户体验优化<br/></b>XCloud音乐不断通过更新迭代提升稳定性与兼容性，让使用流程更贴合多终端需求。<br/><b>动态更新与榜单<br/></b>新增官方日更榜单，包括网易云“飙升”“新歌”“原创”“热歌”多种榜单，另增说唱、电音、欧美热歌、Billboard、Beatport、韩语与UK榜等多元排行。<br/>歌手名及多人合作项可一键点击，直接查看该艺术家或单人合作作品搜索结果。<br/><b>兼容性与稳定性<br/></b>iOS端：解决后台播放跳曲、进度条与显示不同步等问题，优化系统播放器表现。<br/>随机播放与循环逻辑稳定，避免重复当前曲目。<br/>移动端音量控件调整为使用实体键，简化页面视觉干扰。<br/><b>XCloud音乐官网地址<br/></b><a href="https://music.xcloudv.top/" rel="noopener noreferrer" target="_blank">地址：https://music.xcloudv.top/</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/149.html?from=/page/2/">#149</a><a href="https://t.me/ixicxx/149" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-148"><div class="time-box"><time datetime="2025-07-02T19:08:36+00:00" title="2025年7月3日 周四 03:08">2025-07-03 周四 <span class="t-clock">03:08</span></time></div><div class="text-box content"><b>XDown.app官网地址<br/></b>使用XDown.app，即可轻松实现Twitter（X）多媒体内容的自由保存与离线分享，体验前所未有的便捷。<br/><a href="https://xdown.app/zh-cn" rel="noopener noreferrer" target="_blank">官网地址：https://xdown.app/zh-cn</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/148.html?from=/page/2/">#148</a><a href="https://t.me/ixicxx/148" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-146"><div class="time-box"><time datetime="2025-06-29T21:17:16+00:00" title="2025年6月30日 周一 05:17">2025-06-30 周一 <span class="t-clock">05:17</span></time></div><div class="text-box content"><a href="https://www.limin.studio/2024/11/03/pan1/#" rel="noopener noreferrer" target="_blank"><b>利用</b></a><a href="https://www.limin.studio/2024/11/03/pan1/#" rel="noopener noreferrer" target="_blank">Cloudflare R2 + Workers</a><a href="https://www.limin.studio/2024/11/03/pan1/#" rel="noopener noreferrer" target="_blank"><b>搭建在线网盘，不限速，不用注册账号，不被墙</b></a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/146.html?from=/page/2/">#146</a><a href="https://t.me/ixicxx/146" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-145"><div class="time-box"><time datetime="2025-06-24T19:05:19+00:00" title="2025年6月25日 周三 03:05">2025-06-25 周三 <span class="t-clock">03:05</span></time></div><div class="text-box content"><b>磁力链接在线播放</b> <br/><br/>全程浏览器操作，适合任何端，直接复制磁力链接丢进去，免费解析，不限制大小，解析后可以直接下载到本地，也可以在线观看………<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="https://webtor.io/" rel="noopener noreferrer" target="_blank">点击获取</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/145.html?from=/page/2/">#145</a><a href="https://t.me/ixicxx/145" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-144"><div class="time-box"><time datetime="2025-06-20T13:08:59+00:00" title="2025年6月20日 周五 21:08">2025-06-20 周五 <span class="t-clock">21:08</span></time></div><div class="text-box content"><i class="emoji"><b>🔖</b></i> <b>Magic Eraser | 在线照片修改神器，免费去水印、去杂物、去文字</b><br/><br/>直接上 <b>Magic Eraser</b>，<b>在线一键擦除图中不想要的东西</b>，支持<b>水印、路人、文字、杂物等精准删除</b>，放大调笔刷精修，<b>输出画质无损还完全免费</b>，支持 <b>JPG/PNG</b> 等格式，适用电商图、证件照、摄影图，难得的良心工具<br/><br/>　建议废片试试，涂一涂删一删，分分钟变成可发图<br/><br/><i class="emoji"><b>📬</b></i> <a href="https://magiceraser.pro/zh" rel="noopener noreferrer" target="_blank">官网</a><br/><br/>标签：#图片 #照片 #去水印 #在线照片编辑 #MagicEraser<div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/144.html?from=/page/2/">#144</a><a href="https://t.me/ixicxx/144" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-143"><div class="time-box"><time datetime="2025-06-19T16:42:27+00:00" title="2025年6月20日 周五 00:42">2025-06-20 周五 <span class="t-clock">00:42</span></time></div><div class="text-box content"><b>SeedHub</b> <br/><br/>免费全网影视分享站，以各大网盘和磁力的分享形式，画质最高可选4K原盘杜比<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="https://www.seedhub.cc/" rel="noopener noreferrer" target="_blank">点击获取</a><b><br/><br/></b><b>#影视</b><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/143.html?from=/page/2/">#143</a><a href="https://t.me/ixicxx/143" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-142"><div class="time-box"><time datetime="2025-06-19T16:40:25+00:00" title="2025年6月20日 周五 00:40">2025-06-20 周五 <span class="t-clock">00:40</span></time></div><div class="text-box content"><b>Spotify声破天在线解析</b> <br/><br/>亲测有效，打开Spotify选择你要下载的歌曲，点击分享复制链接，然后粘贴到下载界面，秒解析<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="https://spotimate.io/en" rel="noopener noreferrer" target="_blank">点击获取</a><b><br/><br/></b><b>#音乐</b><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/142.html?from=/page/2/">#142</a><a href="https://t.me/ixicxx/142" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-141"><div class="time-box"><time datetime="2025-06-16T16:42:12+00:00" title="2025年6月17日 周二 00:42">2025-06-17 周二 <span class="t-clock">00:42</span></time></div><div class="text-box content">一键免费下载YouTube视频 支持8K高清、多格式转换、无水印保存： <a href="http://yt1d.top/" rel="noopener noreferrer" target="_blank">yt1d.top</a> #视频下载 #YouTube<br/><br/><a href="http://yt1d.top/" rel="noopener noreferrer" target="_blank">yt1d.top</a> 提供下载YouTube视频一站式解决方案，不仅免费使用，还支持高达8K的高清视频下载、音频提取和图片保存，兼容多种格式，速度快、无水印<br/><br/><a href="https://yt1d.top/zh-cn" rel="noopener noreferrer" target="_blank">https://yt1d.top/zh-cn</a><button class="photo-btn" type="button" data-lb="lb-141" data-full="/media/cda7a6dfd2090d81.jpg" popovertarget="lb-141" popovertargetaction="show" aria-label="点击查看大图"><img src="/media/cda7a6dfd2090d81.jpg" alt="一键免费下载YouTube视频 支持8K高清、多格式转换、无水印保存： yt1d.top #视频下载 #YouTube yt1d.top 提供下载YouTube视频一站式解决方案，不仅免费使用，还支持高达8K的高清视频下载、音频提取和图片保" loading="eager" fetchpriority="high"></button><div id="lb-141" class="lightbox" popover><button class="lb-close" type="button" popovertarget="lb-141" popovertargetaction="hide" aria-label="关闭">✕</button><button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button><img class="lb-img" src="/media/cda7a6dfd2090d81.jpg" alt="一键免费下载YouTube视频 支持8K高清、多格式转换、无水印保存： yt1d.top #视频下载 #YouTube yt1d.top 提供下载YouTube视频一站式解决方案，不仅免费使用，还支持高达8K的高清视频下载、音频提取和图片保"><button class="lb-nav lb-next" type="button" aria-label="下一张">›</button><span class="lb-count"></span></div><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/141.html?from=/page/2/">#141</a><a href="https://t.me/ixicxx/141" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-140"><div class="time-box"><time datetime="2025-06-15T16:35:35+00:00" title="2025年6月16日 周一 00:35">2025-06-16 周一 <span class="t-clock">00:35</span></time></div><div class="text-box content"><b>BiliBili ShadowReplay</b> <br/><br/><b>一个缓存直播并进行实时编辑投稿的工具。通过划定时间区间，并编辑简单的必需信息，即可完成直播切片以及投稿，将整个流程压缩到分钟级</b><br/><br/><b>同时，也支持对缓存的历史直播进行回放，以及相同的切片编辑投稿处理流程</b><br/><br/>目前仅支持 B 站和抖音平台的直播<br/><br/><i class="emoji"><b>👉🏻</b></i><a href="http://bsr.xinrea.cn/" rel="noopener noreferrer" target="_blank">点击获取</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/140.html?from=/page/2/">#140</a><a href="https://t.me/ixicxx/140" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-139"><div class="time-box"><time datetime="2025-06-11T17:14:57+00:00" title="2025年6月12日 周四 01:14">2025-06-12 周四 <span class="t-clock">01:14</span></time></div><div class="text-box content"><a href="https://apps.microsoft.com/detail/9nb0h051m4v4?hl=zh-CN&amp;amp;gl=CN" rel="noopener noreferrer" target="_blank">小幻影视</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/139.html?from=/page/2/">#139</a><a href="https://t.me/ixicxx/139" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-138"><div class="time-box"><time datetime="2025-06-11T16:50:12+00:00" title="2025年6月12日 周四 00:50">2025-06-12 周四 <span class="t-clock">00:50</span></time></div><div class="text-box content"><a href="https://raw.githubusercontent.com/snakem982/proxypool/main/source/v2ray.txt" rel="noopener noreferrer" target="_blank">https://raw.githubusercontent.com/snakem982/proxypool/main/source/v2ray.txt</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/138.html?from=/page/2/">#138</a><a href="https://t.me/ixicxx/138" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-137"><div class="time-box"><time datetime="2025-05-23T16:19:40+00:00" title="2025年5月24日 周六 00:19">2025-05-24 周六 <span class="t-clock">00:19</span></time></div><div class="text-box content"><a href="https://magiceraser.pro/zh" rel="noopener noreferrer" target="_blank">magiceraser</a><b><br/>轻松从在线照片中删除物体、人物、文本<br/></b>MagicEraser.Pro 提供<b>无限免费</b>轻松移除物体。<div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/137.html?from=/page/2/">#137</a><a href="https://t.me/ixicxx/137" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-136"><div class="time-box"><time datetime="2025-05-22T12:56:03+00:00" title="2025年5月22日 周四 20:56">2025-05-22 周四 <span class="t-clock">20:56</span></time></div><div class="text-box content"><i class="emoji"><b>✨</b></i><b>亿苯正经的Alist库</b><br/><br/>全站资源约10T，不限速，观影流畅，强推！<br/><br/><b>网址：</b><a href="https://pan.lm379.cn/" rel="noopener noreferrer" target="_blank">https://pan.lm379.cn</a><br/><b>备用：</b><a href="https://cloud.lm379.cn/" rel="noopener noreferrer" target="_blank">https://cloud.lm379.cn</a><br/><br/><b>Webdav配置</b>：<br/><blockquote>url: <a href="https://pan.lm379.cn/dav/" rel="noopener noreferrer" target="_blank">https://pan.lm379.cn/dav/</a><br/>user: public_dav<br/>password: public<br/>port: 443</blockquote><br/><blockquote>url: <a href="https://cloud.lm379.cn/dav/" rel="noopener noreferrer" target="_blank">https://cloud.lm379.cn/dav/</a><br/>user: public_dav<br/>password: public<br/>port: 443</blockquote><br/><b>部分软件Webdav挂载示例看评论区。</b><br/><br/><i class="emoji"><b>🏷</b></i>标签： #分享 #资源<button class="photo-btn" type="button" data-lb="lb-136" data-full="/media/5b21efa8c7300f8a.jpg" popovertarget="lb-136" popovertargetaction="show" aria-label="点击查看大图"><img src="/media/5b21efa8c7300f8a.jpg" alt="✨ 亿苯正经的Alist库 全站资源约10T，不限速，观影流畅，强推！ 网址： https://pan.lm379.cn 备用： https://cloud.lm379.cn Webdav配置 ： url: https://pan.lm37" loading="eager" fetchpriority="high"></button><div id="lb-136" class="lightbox" popover><button class="lb-close" type="button" popovertarget="lb-136" popovertargetaction="hide" aria-label="关闭">✕</button><button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button><img class="lb-img" src="/media/5b21efa8c7300f8a.jpg" alt="✨ 亿苯正经的Alist库 全站资源约10T，不限速，观影流畅，强推！ 网址： https://pan.lm379.cn 备用： https://cloud.lm379.cn Webdav配置 ： url: https://pan.lm37"><button class="lb-nav lb-next" type="button" aria-label="下一张">›</button><span class="lb-count"></span></div><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/136.html?from=/page/2/">#136</a><a href="https://t.me/ixicxx/136" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-135"><div class="time-box"><time datetime="2025-05-21T16:54:07+00:00" title="2025年5月22日 周四 00:54">2025-05-22 周四 <span class="t-clock">00:54</span></time></div><div class="text-box content">#网站打包 <b><br/></b><i class="emoji"><b>🟠</b></i><b>名称：PakePlus<br/><br/></b><i class="emoji"><b>🟢</b></i><b>介绍：<br/></b>1.网页转桌面/手机应用，轻量封装支持多平台运行<br/>2.集成窗口管理，系统托盘，快捷键与插件扩展等功能<br/>3.开源免费，Rust驱动高性能，自动构建静默更新无感升级<br/><b><br/><i class="emoji"><b>💻</b></i></b><a href="https://www.pakeplus.com/" rel="noopener noreferrer" target="_blank"><b>网站：直达链接</b></a><button class="photo-btn" type="button" data-lb="lb-135" data-full="/media/d8a2f2a49caab5e1.jpg" popovertarget="lb-135" popovertargetaction="show" aria-label="点击查看大图"><img src="/media/d8a2f2a49caab5e1.jpg" alt="#网站打包 🟠 名称：PakePlus 🟢 介绍： 1.网页转桌面/手机应用，轻量封装支持多平台运行 2.集成窗口管理，系统托盘，快捷键与插件扩展等功能 3.开源免费，Rust驱动高性能，自动构建静默更新无感升级 💻 网站：直达链接" loading="eager" fetchpriority="high"></button><div id="lb-135" class="lightbox" popover><button class="lb-close" type="button" popovertarget="lb-135" popovertargetaction="hide" aria-label="关闭">✕</button><button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button><img class="lb-img" src="/media/d8a2f2a49caab5e1.jpg" alt="#网站打包 🟠 名称：PakePlus 🟢 介绍： 1.网页转桌面/手机应用，轻量封装支持多平台运行 2.集成窗口管理，系统托盘，快捷键与插件扩展等功能 3.开源免费，Rust驱动高性能，自动构建静默更新无感升级 💻 网站：直达链接"><button class="lb-nav lb-next" type="button" aria-label="下一张">›</button><span class="lb-count"></span></div><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/135.html?from=/page/2/">#135</a><a href="https://t.me/ixicxx/135" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-132"><div class="time-box"><time datetime="2025-05-11T12:37:24+00:00" title="2025年5月11日 周日 20:37">2025-05-11 周日 <span class="t-clock">20:37</span></time></div><div class="text-box content"><a href="https://remove.photos/zh-cn/" rel="noopener noreferrer" target="_blank">remove photos</a>：在线 一键 抠图 工具，完全 免费，无需登录。<br/><br/>支持3秒自动 去除背景，快速获取透明背景图，替换背景，还可以自定义背景，背景虚化 和黑白等滤镜效果。<div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/132.html?from=/page/2/">#132</a><a href="https://t.me/ixicxx/132" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
+<article class="item" id="post-131"><div class="time-box"><time datetime="2025-05-08T22:51:39+00:00" title="2025年5月9日 周五 06:51">2025-05-09 周五 <span class="t-clock">06:51</span></time></div><div class="text-box content">释放网页内容的无限可能<br/>codebox 是您的智能浏览助手，支持多个主流平台，提供一键复制代码、下载文章、去除烦人弹窗等功能，让您的浏览体验更加流畅自在。<br/>免费安装 codebox<br/><a href="https://code-box.fun/docs" rel="noopener noreferrer" target="_blank">了解更多功能</a><div class="post-nav"><a class="id-chip" href="https://tg.ixic.eu.org/posts/131.html?from=/page/2/">#131</a><a href="https://t.me/ixicxx/131" target="_blank" rel="noopener">Telegram 原文 ↗</a></div></div></article>
 </div>
-<nav class="page-bar" id="page-bar" aria-label="文章分页"><p class="pg-info">第 2 / 6 页 · 共 117 篇文章</p><div class="pg-links"><a class="pg-btn" href="https://tg.ixic.eu.org/">← 上一页</a><a class="pg-num" href="https://tg.ixic.eu.org/">1</a><a class="pg-num cur" href="https://tg.ixic.eu.org/page/2/">2</a><a class="pg-num" href="https://tg.ixic.eu.org/page/3/">3</a><a class="pg-num" href="https://tg.ixic.eu.org/page/4/">4</a><a class="pg-num" href="https://tg.ixic.eu.org/page/5/">5</a><a class="pg-num" href="https://tg.ixic.eu.org/page/6/">6</a><a class="pg-btn" href="https://tg.ixic.eu.org/page/3/">下一页 →</a></div><a class="pg-archive" href="https://tg.ixic.eu.org/archive/">按月份浏览全部归档 →</a></nav>
+<nav class="page-bar" id="page-bar" aria-label="文章分页"><div class="pg-size-row"><label for="pg-size-select">每页显示</label><select id="pg-size-select" class="pg-size-select" aria-label="每页显示条数"><option value="20" selected>20 条/页</option><option value="50">50 条/页</option><option value="100">100 条/页</option><option value="200">200 条/页</option><option value="0">全部</option></select></div><p class="pg-info">第 2 / 6 页 · 共 117 篇文章</p><div class="pg-links"><a class="pg-btn" href="https://tg.ixic.eu.org/">← 上一页</a><a class="pg-num" href="https://tg.ixic.eu.org/">1</a><a class="pg-num cur" href="https://tg.ixic.eu.org/page/2/">2</a><a class="pg-num" href="https://tg.ixic.eu.org/page/3/">3</a><a class="pg-num" href="https://tg.ixic.eu.org/page/4/">4</a><a class="pg-num" href="https://tg.ixic.eu.org/page/5/">5</a><a class="pg-num" href="https://tg.ixic.eu.org/page/6/">6</a><a class="pg-btn" href="https://tg.ixic.eu.org/page/3/">下一页 →</a></div><a class="pg-archive" href="https://tg.ixic.eu.org/archive/">按月份浏览全部归档 →</a></nav>
 </main>
 <footer>
   <div class="footer-links">
@@ -287,7 +317,7 @@ footer a:hover { color:var(--fg); }
     <a href="https://tg.ixic.eu.org/feed.json">JSON Feed</a>
     <a href="https://t.me/ixicxx" target="_blank" rel="noopener">Telegram 原频道</a>
   </div>
-  <div>Powered by tg-static-mirror · 生成时间 2026-12-31 23:50 UTC</div>
+  <div>最近更新 2026-08-19 周三 · Powered by tg-static-mirror · 生成时间 2027-01-01 03:35 UTC</div>
 </footer>
 </div>
 <button id="to-top" class="to-top" type="button" aria-label="返回顶部">↑</button>
@@ -300,25 +330,31 @@ footer a:hover { color:var(--fg); }
   var hideIds = (document.body.getAttribute('data-hide-on-search') || '').split(',').filter(Boolean);
   var indexUrl = document.body.getAttribute('data-index') || 'search-index.json';
   var data = null, timer = null, loading = false, pendingQ = '';
-  // 安全高亮：用 DOM 文本节点 + <mark> 构造，避免 innerHTML 注入
-  function appendHighlight(parent, text, q) {
-    var lower = text.toLocaleLowerCase();
-    var pos = 0, idx;
-    while ((idx = lower.indexOf(q, pos)) !== -1) {
-      if (idx > pos) parent.appendChild(document.createTextNode(text.slice(pos, idx)));
-      var mark = document.createElement('mark');
-      mark.textContent = text.slice(idx, idx + q.length);
-      parent.appendChild(mark);
-      pos = idx + q.length;
-    }
-    if (pos < text.length) parent.appendChild(document.createTextNode(text.slice(pos)));
+  // 安全高亮：用 DOM 文本节点 + <mark> 构造，避免 innerHTML 注入；支持多关键词
+  function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+  function appendHighlight(parent, text, terms) {
+    var re = new RegExp('(' + terms.map(escapeRe).join('|') + ')', 'gi');
+    text.split(re).forEach(function (part) {
+      if (!part) return;
+      if (terms.some(function (t) { return part.toLocaleLowerCase() === t; })) {
+        var mark = document.createElement('mark');
+        mark.textContent = part;
+        parent.appendChild(mark);
+      } else {
+        parent.appendChild(document.createTextNode(part));
+      }
+    });
   }
-  function snippet(text, q) {
+  function snippet(text, terms) {
     var lower = text.toLocaleLowerCase();
-    var idx = lower.indexOf(q);
+    var idx = -1, len = 0;
+    terms.forEach(function (t) {
+      var p = lower.indexOf(t);
+      if (p !== -1 && (idx === -1 || p < idx)) { idx = p; len = t.length; }
+    });
     if (idx < 0) return text.slice(0, 120);
     var start = Math.max(0, idx - 40);
-    var end = Math.min(text.length, idx + q.length + 80);
+    var end = Math.min(text.length, idx + len + 80);
     return (start ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '');
   }
   function clearView() {
@@ -347,8 +383,10 @@ footer a:hover { color:var(--fg); }
     });
   }
   function render(q) {
+    var terms = q.trim().split(/\s+/).filter(Boolean);
     var hits = data.filter(function (p) {
-      return (p.id + ' ' + p.title + ' ' + p.text).toLocaleLowerCase().indexOf(q) !== -1;
+      var hay = (p.id + ' ' + p.title + ' ' + p.text + ' ' + (p.pinyin || '')).toLocaleLowerCase();
+      return terms.every(function (t) { return hay.indexOf(t) !== -1; });
     });
     hideIds.forEach(function (id) { var el = document.getElementById(id); if (el) el.hidden = true; });
     box.textContent = '';
@@ -362,11 +400,11 @@ footer a:hover { color:var(--fg); }
       var a = document.createElement('a');
       a.className = 'hit'; a.href = p.href;
       var t = document.createElement('span'); t.className = 'hit-title';
-      appendHighlight(t, p.title || ('#' + p.id), q);
+      appendHighlight(t, p.title || ('#' + p.id), terms);
       var m = document.createElement('span'); m.className = 'hit-meta';
       m.textContent = (p.date || '') + ' · #' + p.id;
       var s = document.createElement('span'); s.className = 'hit-snippet';
-      appendHighlight(s, snippet(p.text || '', q), q);
+      appendHighlight(s, snippet(p.text || '', terms), terms);
       a.appendChild(t); a.appendChild(m); a.appendChild(s);
       box.appendChild(a);
     });
@@ -429,7 +467,8 @@ footer a:hover { color:var(--fg); }
     if (!activePopover || !activeBtns.length) return;
     activeIdx = (idx + activeBtns.length) % activeBtns.length;
     var img = activePopover.querySelector('.lb-img');
-    var src = activeBtns[activeIdx].querySelector('img').getAttribute('src');
+    var src = activeBtns[activeIdx].getAttribute('data-full') ||
+              activeBtns[activeIdx].querySelector('img').getAttribute('src');
     var alt = activeBtns[activeIdx].querySelector('img').getAttribute('alt') || '';
     img.src = src; img.alt = alt;
     var count = activePopover.querySelector('.lb-count');
@@ -463,6 +502,105 @@ footer a:hover { color:var(--fg); }
     if (!activePopover || !activePopover.matches(':popover-open')) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); showAt(activeIdx - 1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); showAt(activeIdx + 1); }
+  });
+  // 触屏手势：左右滑动切图，双指缩放
+  var touchStart = null, pinchStart = 0;
+  document.addEventListener('touchstart', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (e.touches.length === 2) {
+      var dx = e.touches[0].clientX - e.touches[1].clientX;
+      var dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStart = Math.sqrt(dx * dx + dy * dy);
+      touchStart = null;
+    } else if (e.touches.length === 1) {
+      touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      pinchStart = 0;
+    }
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open') || e.touches.length !== 2 || !pinchStart) return;
+    var dx = e.touches[0].clientX - e.touches[1].clientX;
+    var dy = e.touches[0].clientY - e.touches[1].clientY;
+    var scale = Math.min(3, Math.max(1, Math.sqrt(dx * dx + dy * dy) / pinchStart));
+    var img = activePopover.querySelector('.lb-img');
+    if (img) img.style.transform = 'scale(' + scale.toFixed(2) + ')';
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (e.touches.length === 0) {
+      var img = activePopover.querySelector('.lb-img');
+      if (img) img.style.transform = '';
+      if (touchStart && activeBtns.length > 1) {
+        var t = e.changedTouches[0];
+        var dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+        if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.4) showAt(activeIdx + (dx < 0 ? 1 : -1));
+      }
+      touchStart = null; pinchStart = 0;
+    }
+  }, { passive: true });
+
+  // 4. 每页条数切换：按当前页首条文章的位置定位目标页，避免切档后跳回第一页
+  var sizeSel = document.getElementById('pg-size-select');
+  if (sizeSel) sizeSel.addEventListener('change', function () {
+    var next = parseInt(sizeSel.value, 10);
+    var base = document.body.getAttribute('data-site-url') || '';
+    var start = parseInt(document.body.getAttribute('data-start') || '0', 10);
+    var page = next === 0 ? 1 : Math.floor(start / next) + 1;
+    var href;
+    if (next === 0) href = base + '/all/';
+    else if (next === 20) href = page === 1 ? base + '/' : base + '/page/' + page + '/';
+    else href = page === 1 ? base + '/per/' + next + '/' : base + '/per/' + next + '/' + page + '/';
+    window.location.href = href;
+  });
+
+  // 5. 分享本文：优先 Web Share API，降级复制链接
+  var shareBtn = document.getElementById('share-btn');
+  if (shareBtn) shareBtn.addEventListener('click', function () {
+    var url = location.href;
+    if (navigator.share) {
+      navigator.share({ title: document.title, url: url }).catch(function () {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        shareBtn.textContent = '已复制链接';
+        setTimeout(function () { shareBtn.textContent = '分享本文'; }, 1800);
+      }).catch(function () {});
+    }
+  });
+
+  // 6. 键盘导航：J/K 上下条，G 首页，H 归档
+  var kbdIdx = -1;
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('[popover]:popover-open')) return;
+    var key = e.key.toLowerCase();
+    var base = document.body.getAttribute('data-site-url') || '';
+    if (key === 'g') { window.location.href = base + '/'; return; }
+    if (key === 'h') { window.location.href = base + '/archive/'; return; }
+    if (key !== 'j' && key !== 'k') return;
+    var rows = Array.prototype.slice.call(document.querySelectorAll('.item, .archive-row'));
+    if (!rows.length) return;
+    e.preventDefault();
+    kbdIdx = Math.min(rows.length - 1, Math.max(0, kbdIdx + (key === 'j' ? 1 : -1)));
+    rows.forEach(function (r, i) { r.classList.toggle('kbd-active', i === kbdIdx); });
+    rows[kbdIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // 7. PWA：注册 Service Worker，缓存已访问页与本地图片
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  }
+
+  // 8. 返回来源列表位置：读取 ?from= 并同步返回链接与上下篇导航
+  var from = new URLSearchParams(location.search).get('from') || '/';
+  if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive)?\/?$/.test(from)) from = '/';
+  var back = document.querySelector('.back-link');
+  if (back) {
+    back.setAttribute('href', (document.body.getAttribute('data-site-url') || '') + from);
+    back.textContent = from === '/archive/' ? '← 返回归档' : (from === '/' ? '← 返回首页' : '← 返回列表');
+  }
+  document.querySelectorAll('.pager a').forEach(function (a) {
+    a.setAttribute('href', a.getAttribute('href') + '?from=' + from);
   });
 })();
 </script>
