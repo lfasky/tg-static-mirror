@@ -994,7 +994,7 @@ def render_page(
     <a href="{esc(site_url)}/feed.json">JSON Feed</a>
     <a href="https://t.me/{esc(channel)}" target="_blank" rel="noopener">Telegram 原频道</a>
   </div>
-  <div>{updated_html}Powered by tg-static-mirror · 生成时间 {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}</div>
+  <div>{updated_html}Powered by tg-static-mirror · 静态镜像</div>
 </footer>
 </div>
 <button id="to-top" class="to-top" type="button" aria-label="返回顶部">↑</button>
@@ -1477,6 +1477,9 @@ def build_site(
         if og_image.startswith("/"):
             og_image = site_url + og_image
         last_updated = format_post_time(posts[0]["datetime"])[0] if posts else ""
+        # 用最新文章时间作为全站稳定基准：无新消息时所有产物逐字节一致，避免空提交与 Pages 重复构建
+        latest_iso = posts[0]["datetime"] if posts else ""
+        latest_date = last_updated[:10]
         build_pwa(tmp, data["title"], data["description"], site_url)
         sitemap_urls: list[str] = []
 
@@ -1526,7 +1529,7 @@ def build_site(
             for p in posts
         ]
         (tmp / "search-index.json").write_text(
-            json.dumps({"updated": datetime.now(timezone.utc).isoformat(), "items": search_items},
+            json.dumps({"updated": latest_iso, "items": search_items},
                        ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
@@ -1584,7 +1587,31 @@ def build_site(
         (tmp / "rss.xml").write_text(render_rss(data, site_url), encoding="utf-8")
         (tmp / "feed.json").write_text(render_feed_json(data, site_url), encoding="utf-8")
         (tmp / "sitemap.xml").write_text(
-            render_sitemap(sitemap_urls, datetime.now(timezone.utc).strftime("%Y-%m-%d")),
+            render_sitemap(sitemap_urls, latest_date),
+            encoding="utf-8",
+        )
+        (tmp / "robots.txt").write_text(
+            f"User-agent: *\nAllow: /\nSitemap: {site_url}/sitemap.xml\n",
+            encoding="utf-8",
+        )
+        # 自定义 404：带全站搜索与返回入口，GitHub Pages 自动识别根目录 404.html
+        not_found_body = (
+            '<div id="not-found-body" style="padding:48px 0 24px">'
+            '<p class="list-heading">404 · 页面不存在</p>'
+            '<p class="site-desc">这个地址没有内容，可能已变更。用上方搜索找找，或返回首页。</p>'
+            f'<p style="margin-top:24px"><a href="{esc(site_url)}/">← 返回首页</a>'
+            f' · <a href="{esc(site_url)}/archive/">按月份浏览归档</a></p>'
+            '</div>'
+        )
+        (tmp / "404.html").write_text(
+            render_page(
+                "页面不存在 · " + data["title"], data["description"],
+                not_found_body, site_url, data["channel"],
+                active="", search=True, index_path="search-index.json",
+                hide_on_search="not-found-body",
+                body_attrs='data-index="search-index.json" data-hide-on-search="not-found-body"',
+                canonical_path="/404.html", noindex=True, last_updated=last_updated,
+            ),
             encoding="utf-8",
         )
 
@@ -1741,6 +1768,15 @@ def main() -> int:
 
         if not data["posts"]:
             raise RuntimeError(f"解析到 0 条有效消息（来源 {source_label}），拒绝覆盖站点")
+
+        # 诊断输出：统计首页附件类型，用于判断是否需要扩展视频/文档/语音解析
+        if first_html:
+            kinds = {k: first_html.count(k) for k in (
+                "tgme_widget_message_photo_wrap", "tgme_widget_message_video",
+                "tgme_widget_message_document", "tgme_widget_message_voice",
+                "tgme_widget_message_sticker", "tgme_widget_message_roundvideo",
+            )}
+            print("[info] 首页附件类型统计:", kinds, flush=True)
 
         # 在线模式默认本地化图片；离线夹具默认跳过联网，除非显式 --media
         local_media = (not args.no_media) and (not args.source or args.media)
