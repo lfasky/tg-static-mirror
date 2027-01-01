@@ -571,19 +571,6 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
 .related-title { font-size:15px; font-weight:500; line-height:1.4;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 
-/* 离线全量保存：胶囊按钮 + 悬浮状态提示 */
-.offline-box { position:relative; display:inline-flex; align-items:center; gap:6px; }
-.offline-btn, .offline-clear { min-height:30px; padding:0 12px; border-radius:980px;
-  border:1px solid var(--line); background:var(--fill); color:var(--link);
-  font:inherit; font-size:12px; cursor:pointer; }
-.offline-btn:hover, .offline-clear:hover { background:var(--fill-hover); }
-.offline-clear { color:var(--fg-secondary); padding:0 9px; }
-.offline-status { position:absolute; top:calc(100% + 8px); right:0; z-index:5;
-  font-size:11px; color:var(--fg-secondary); background:var(--bg-subtle);
-  border:1px solid var(--line-soft); border-radius:980px; padding:3px 10px;
-  white-space:nowrap; pointer-events:none; }
-.offline-status:empty { display:none; }
-
 /* 页脚：apple.com 小字多列 */
 footer { margin-top:72px; padding:24px 0 40px; border-top:1px solid var(--line-soft);
   color:var(--fg-tertiary); font-size:12px; line-height:1.6; }
@@ -620,8 +607,6 @@ footer a:hover { color:var(--fg); }
   .pager { grid-template-columns:1fr; }
   .archive-row .day { min-width:68px; }
   .related-grid { grid-template-columns:1fr; }
-  .offline-btn, .offline-clear { min-height:44px; }
-  .offline-status { right:-18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior:auto; }
@@ -940,81 +925,6 @@ UI_JS = r"""
       if (linkMeta) linkMeta.textContent = terms.length ? '匹配 ' + shown + ' 条链接' : '';
     });
   }
-
-  // 10. 离线全量保存：独立 Cache Storage，分批写入并显示进度，可取消 / 清除
-  var offlineBox = document.getElementById('offline-box');
-  if (offlineBox) {
-    var OFFLINE_CACHE = 'ixic-offline-full';
-    var saveBtn = document.getElementById('offline-btn');
-    var clearBtn = document.getElementById('offline-clear');
-    var statusEl = document.getElementById('offline-status');
-    var running = false, cancelFlag = false;
-    function refreshState() {
-      if (!('caches' in window)) return;
-      caches.has(OFFLINE_CACHE).then(function (ok) {
-        if (clearBtn) clearBtn.hidden = !ok;
-        if (saveBtn && !running) saveBtn.textContent = ok ? '更新离线包' : '离线保存';
-        if (statusEl && ok && !running) statusEl.textContent = '已保存全站，可离线浏览';
-      }).catch(function () {});
-    }
-    refreshState();
-    if (saveBtn) saveBtn.addEventListener('click', function () {
-      if (running) { cancelFlag = true; saveBtn.textContent = '正在取消…'; return; }
-      if (!('caches' in window) || !('serviceWorker' in navigator)) {
-        if (statusEl) statusEl.textContent = '当前浏览器不支持离线保存';
-        return;
-      }
-      running = true; cancelFlag = false;
-      saveBtn.textContent = '取消保存';
-      if (statusEl) statusEl.textContent = '准备离线清单…';
-      fetch('/offline-manifest.json', { cache: 'no-store' }).then(function (r) {
-        if (!r.ok) throw new Error('清单读取失败');
-        return r.json();
-      }).then(function (m) {
-        var urls = m.urls || [];
-        return caches.open(OFFLINE_CACHE).then(function (c) {
-          return c.keys().then(function (keys) {
-            return Promise.all(keys.map(function (k) { return c.delete(k); }));
-          }).then(function () {
-            var i = 0, ok = 0, fail = 0, CONC = 6;
-            function worker() {
-              if (cancelFlag || i >= urls.length) return Promise.resolve();
-              var u = urls[i++];
-              return c.add(new Request(u, { cache: 'reload' })).then(function () { ok++; })
-                .catch(function () { fail++; })
-                .then(function () {
-                  if (statusEl) statusEl.textContent = '已保存 ' + (ok + fail) + ' / ' + urls.length
-                    + (fail ? '（失败 ' + fail + '）' : '');
-                  return worker();
-                });
-            }
-            var pool = [];
-            for (var n = 0; n < Math.min(CONC, urls.length); n++) pool.push(worker());
-            return Promise.all(pool).then(function () {
-              if (cancelFlag) {
-                return caches.delete(OFFLINE_CACHE).then(function () {
-                  if (statusEl) statusEl.textContent = '已取消，未保留离线包';
-                });
-              }
-              if (statusEl) statusEl.textContent = '已保存 ' + ok + ' 项，可离线浏览'
-                + (fail ? '（' + fail + ' 项失败）' : '');
-            });
-          });
-        });
-      }).catch(function (err) {
-        if (statusEl) statusEl.textContent = '保存失败：' + (err && err.message ? err.message : '网络异常');
-      }).finally(function () {
-        running = false;
-        refreshState();
-      });
-    });
-    if (clearBtn) clearBtn.addEventListener('click', function () {
-      caches.delete(OFFLINE_CACHE).then(function () {
-        if (statusEl) statusEl.textContent = '已清除离线包';
-        refreshState();
-      });
-    });
-  }
 })();
 """
 
@@ -1155,11 +1065,6 @@ def render_page(
         <button type="button" data-mode="auto" aria-pressed="true">自动</button>
         <button type="button" data-mode="light" aria-pressed="false">浅色</button>
         <button type="button" data-mode="dark" aria-pressed="false">深色</button>
-      </div>
-      <div class="offline-box" id="offline-box">
-        <button id="offline-btn" class="offline-btn" type="button">离线保存</button>
-        <button id="offline-clear" class="offline-clear" type="button" aria-label="清除离线包" hidden>清除</button>
-        <span id="offline-status" class="offline-status" role="status" aria-live="polite"></span>
       </div>
     </div>
   </div>
@@ -1759,30 +1664,6 @@ def pinyin_text(text: str) -> str:
     return " ".join(v for v in dict.fromkeys(variants) if v).lower()
 
 
-def build_offline_manifest(posts: list[dict], updated: str) -> dict:
-    """离线全量清单：所有列表页、文章页、导航页、静态资源与本地化图片，确定性排序。"""
-    urls = {
-        "/", "/archive/", "/topics/", "/links/", "/search-index.json", "/manifest.webmanifest",
-        f"/assets/site.css?v={ASSET_VER}",
-        f"/assets/ui.js?v={ASSET_VER}",
-        f"/assets/search.js?v={ASSET_VER}",
-    }
-    for size in PAGE_SIZES:
-        per = size if size > 0 else max(1, len(posts))
-        total_pages = max(1, (len(posts) + per - 1) // per)
-        for page_no in range(1, total_pages + 1):
-            rel = list_rel_path(page_no, size)
-            urls.add("/" + rel[:-len("index.html")])
-    for p in posts:
-        urls.add(f"/posts/{p['id']}.html")
-        for meta in p.get("photo_meta") or []:
-            for k in ("orig", "w480", "w960"):
-                v = meta.get(k, "")
-                if isinstance(v, str) and v.startswith("/media/"):
-                    urls.add(v)
-    return {"version": GENERATOR_VER, "updated": updated, "urls": sorted(urls)}
-
-
 def render_sitemap(urls: list[str], updated: str) -> str:
     """生成 sitemap.xml，覆盖首页、全部分页、归档与文章页。"""
     esc = lambda s: html.escape(s, quote=True)
@@ -1794,8 +1675,7 @@ def render_sitemap(urls: list[str], updated: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-SW_JS = r"""const CACHE = 'ixic-static-v3';
-const OFFLINE_CACHE = 'ixic-offline-full';
+SW_JS = r"""const CACHE = 'ixic-static-v4';
 const PRECACHE = ['/', '/manifest.webmanifest', '/archive/', '/topics/', '/links/'];
 const MAX_ENTRIES = 200;
 // 限制缓存条目数，避免长期浏览撑爆浏览器 Storage
@@ -1813,9 +1693,9 @@ self.addEventListener('install', function (e) {
     .then(function () { return self.skipWaiting(); }).catch(function () {}));
 });
 self.addEventListener('activate', function (e) {
-  // 保留用户主动保存的全量离线包，仅清理常规缓存
+  // 清理旧版本常规缓存与历史全量离线包（已移除离线保存功能）
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== OFFLINE_CACHE; })
+    return Promise.all(keys.filter(function (k) { return k !== CACHE; })
       .map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
@@ -1839,14 +1719,10 @@ self.addEventListener('fetch', function (e) {
       return hit || fetch(e.request).then(put);
     }));
   } else {
-    // HTML/JSON：网络优先保证 15 分钟更新生效，离线回退常规缓存与全量离线包
+    // HTML/JSON：网络优先保证 15 分钟更新生效，离线回退常规缓存
     e.respondWith(fetch(e.request).then(put).catch(function () {
       var ignore = e.request.mode === 'navigate' ? { ignoreSearch: true } : {};
-      return caches.match(e.request, ignore).then(function (hit) {
-        if (hit) return hit;
-        return caches.open(OFFLINE_CACHE).then(function (c) { return c.match(e.request, ignore); })
-          .then(function (h) { return h || caches.match('/index.html'); });
-      });
+      return caches.match(e.request, ignore).then(function (hit) { return hit || caches.match('/index.html'); });
     }));
   }
 });
@@ -2113,11 +1989,6 @@ def build_site(
         )
         (tmp / "robots.txt").write_text(
             f"User-agent: *\nAllow: /\nSitemap: {site_url}/sitemap.xml\n",
-            encoding="utf-8",
-        )
-        (tmp / "offline-manifest.json").write_text(
-            json.dumps(build_offline_manifest(posts, latest_iso),
-                       ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
         # 自定义 404：带全站搜索与返回入口，GitHub Pages 自动识别根目录 404.html
