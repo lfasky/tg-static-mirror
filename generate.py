@@ -212,6 +212,9 @@ def _fetch_one_media(url: str, media_dir: Path, timeout: int) -> tuple[str, str]
     for existing in sorted(media_dir.glob(key + ".*")):
         if existing.suffix == ".part" or existing.stat().st_size == 0:
             continue
+        # 跳过 480/960 缩略图，避免 sorted 时 '-' < '.' 误把缩略图当原图
+        if re.fullmatch(re.escape(key) + r"-(480|960)\.webp", existing.name):
+            continue
         return url, f"/media/{existing.name}"
     last_err = "未知错误"
     for candidate in _media_candidates(url):
@@ -244,20 +247,30 @@ def _fetch_one_media(url: str, media_dir: Path, timeout: int) -> tuple[str, str]
 
 
 def ensure_responsive(orig_path: Path) -> dict:
-    """读取原图宽高（防 CLS）并生成 480/960px WebP 缩略图，返回媒体元数据。"""
+    """读取原图宽高（防 CLS）、全尺寸转 WebP 并生成 480/960px 缩略图，返回媒体元数据。"""
     local = f"/media/{orig_path.name}"
     meta = {"orig": local, "w480": "", "w960": "", "w": 0, "h": 0}
     if Image is None or not orig_path.is_file():
         return meta
+    to_remove = None
     try:
         with Image.open(orig_path) as im:
             w, h = im.size
             meta["w"], meta["h"] = w, h
-            # GIF/WebP/APNG 动图不生成静态 WebP 缩略图，避免放进 srcset 后动图变静图
+            # GIF/WebP/APNG 动图不生成静态 WebP，避免动图变静图
             if getattr(im, "is_animated", False) or (im.format or "").upper() == "GIF":
                 return meta
             im.seek(0)
             rgb = im.convert("RGB") if im.mode not in ("RGB", "L") else im
+            # 全尺寸 WebP 替换 jpg/png：作为 srcset 最大档与灯箱原图，显著减小站点体积
+            if orig_path.suffix.lower() in (".jpg", ".jpeg", ".png"):
+                full = orig_path.with_name(orig_path.stem + ".webp")
+                if not full.is_file():
+                    tmp_full = full.with_suffix(".webp.part")
+                    rgb.save(tmp_full, format="WEBP", quality=86, method=4)
+                    tmp_full.replace(full)
+                meta["orig"] = f"/media/{full.name}"
+                to_remove = orig_path
             for width, key in ((480, "w480"), (960, "w960")):
                 if w <= width:
                     continue
@@ -271,6 +284,12 @@ def ensure_responsive(orig_path: Path) -> dict:
                 meta[key] = f"/media/{target.name}"
     except Exception as exc:
         print(f"[warn] 缩略图生成失败 {orig_path.name}: {exc}", file=sys.stderr)
+    # 文件句柄关闭后再删除原 jpg/png，兼容 Windows
+    if to_remove is not None and meta["orig"].endswith(".webp"):
+        try:
+            to_remove.unlink()
+        except OSError:
+            pass
     return meta
 
 
@@ -857,6 +876,9 @@ UI_JS = r"""
 })();
 """
 
+# 静态资源内容版本号：内容变则缓存失效，内容不变则构建保持逐字节确定性
+ASSET_VER = hashlib.sha256((STYLE + SEARCH_JS + UI_JS).encode("utf-8")).hexdigest()[:8]
+
 
 def render_page(
     title: str,
@@ -919,7 +941,12 @@ def render_page(
             '</div><div id="search-meta" class="search-meta" aria-live="polite"></div>'
             '<div id="search-hits" hidden></div></section>'
         )
-    js = f'<script>{SEARCH_JS}</script>' if search else ""
+    css_url = f'{site_url}/assets/site.css?v={ASSET_VER}'
+    ui_url = f'{site_url}/assets/ui.js?v={ASSET_VER}'
+    search_js_tag = (
+        f'<script src="{site_url}/assets/search.js?v={ASSET_VER}" defer></script>'
+        if search else ""
+    )
     stats_html = f'<span class="site-stat">{esc(stats)}</span>' if stats else ""
     attrs = f' {body_attrs.strip()}' if body_attrs.strip() else ""
     nav_items = [
@@ -960,7 +987,7 @@ def render_page(
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>📡</text></svg>">
 <script type="application/ld+json">{ld_json}</script>
 <script>(function(){{try{{var t=localStorage.getItem('ixic-theme');if(t==='light'||t==='dark')document.documentElement.setAttribute('data-theme',t);}}catch(e){{}}}})();</script>
-<style>{STYLE}</style>
+<link rel="stylesheet" href="{esc(css_url)}">
 </head>
 <body{attrs}>
 <nav class="global-nav" aria-label="站点导航">
@@ -999,7 +1026,8 @@ def render_page(
 </footer>
 </div>
 <button id="to-top" class="to-top" type="button" aria-label="返回顶部">↑</button>
-{js}<script>{UI_JS}</script>
+<script src="{esc(ui_url)}" defer></script>
+{search_js_tag}
 </body>
 </html>
 """
@@ -1351,9 +1379,20 @@ def render_sitemap(urls: list[str], updated: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-SW_JS = """const CACHE = 'ixic-static-v1';
-const PRECACHE = ['/', '/index.html', '/manifest.webmanifest', '/search-index.json', '/archive/'];
+SW_JS = r"""const CACHE = 'ixic-static-v2';
+const PRECACHE = ['/', '/manifest.webmanifest', '/archive/'];
+const MAX_ENTRIES = 200;
+// 限制缓存条目数，避免长期浏览撑爆浏览器 Storage
+function trimCache(cache) {
+  return cache.keys().then(function (keys) {
+    if (keys.length <= MAX_ENTRIES) return;
+    return Promise.all(keys.slice(0, keys.length - MAX_ENTRIES).map(function (k) {
+      return cache.delete(k);
+    }));
+  });
+}
 self.addEventListener('install', function (e) {
+  // 搜索索引按需加载，不进预缓存，首屏省约 300KB
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); })
     .then(function () { return self.skipWaiting(); }).catch(function () {}));
 });
@@ -1367,9 +1406,14 @@ self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   var url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
-  var isMedia = url.pathname.indexOf('/media/') === 0 || /\\.(webp|png|jpe?g|gif)$/.test(url.pathname);
+  var isMedia = url.pathname.indexOf('/media/') === 0 || /\.(webp|png|jpe?g|gif)$/.test(url.pathname);
   var put = function (res) {
-    if (res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(e.request, copy); }); }
+    if (res.ok) {
+      var copy = res.clone();
+      caches.open(CACHE).then(function (c) {
+        return c.put(e.request, copy).then(function () { return trimCache(c); });
+      }).catch(function () {});
+    }
     return res;
   };
   if (isMedia) {
@@ -1396,8 +1440,8 @@ def build_pwa(tmp: Path, title: str, description: str, site_url: str) -> None:
         "start_url": site_url + "/",
         "scope": site_url + "/",
         "display": "standalone",
-        "background_color": "#ffffff",
-        "theme_color": "#ffffff",
+        "background_color": "#1d1d1f",
+        "theme_color": "#1d1d1f",
         "lang": "zh-CN",
         "icons": [
             {"src": site_url + "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable"},
@@ -1443,6 +1487,11 @@ def build_site(
         (tmp / "posts").mkdir()
         (tmp / "archive").mkdir()
         (tmp / "page").mkdir()
+        assets = tmp / "assets"
+        assets.mkdir()
+        (assets / "site.css").write_text(STYLE, encoding="utf-8")
+        (assets / "ui.js").write_text(UI_JS, encoding="utf-8")
+        (assets / "search.js").write_text(SEARCH_JS, encoding="utf-8")
         (tmp / ".nojekyll").write_text("", encoding="utf-8")
         if domain:
             (tmp / "CNAME").write_text(domain + "\n", encoding="utf-8")
