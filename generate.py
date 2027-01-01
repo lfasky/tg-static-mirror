@@ -22,6 +22,7 @@ import email.utils
 import hashlib
 import html
 import json
+import math
 import os
 import re
 import shutil
@@ -57,6 +58,9 @@ ALLOWED_TAGS = {
 }
 HOME_PAGE_SIZE = 20  # 默认每页展示条数：/ 与 /page/2/ ... 保持原链接不变
 PAGE_SIZES = [20, 50, 100, 200, 0]  # 可选每页条数，0 表示全部单页展示
+URL_RE = re.compile(r"https?://[^\s<>\"'）)】\]，,。；;]+")
+TAG_RE = re.compile(r"#([^\s#<>\"'/]{1,24})")
+PUNCT_TAIL = ".,!?;:。！？，、；：）)]】»”’"
 
 
 def sanitize_html(fragment: str) -> str:
@@ -548,6 +552,38 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
 .archive-row .day { color:var(--fg-tertiary); font-size:13px; min-width:82px; font-variant-numeric:tabular-nums; }
 .archive-row .anon { margin-left:auto; color:var(--fg-tertiary); font-size:13px; }
 
+/* 话题 / 链接导航：延续归档的克制列表，胶囊计数 */
+.nav-count { font-size:11px; color:var(--fg-tertiary); margin-left:5px; font-variant-numeric:tabular-nums; }
+.link-filter-wrap { margin:0 0 28px; }
+.link-filter-wrap .search-input { min-height:40px; font-size:14px; }
+.link-row { align-items:center; gap:12px; }
+.link-url { min-width:0; overflow-wrap:anywhere; font-size:14px; }
+.link-row[hidden], .link-group[hidden] { display:none; }
+
+/* 相关文章：无阴影双列卡片 */
+.related { margin:44px 0 0; padding-top:28px; border-top:1px solid var(--line-soft); }
+.related-heading { font-size:21px; font-weight:600; letter-spacing:-.018em; margin:0 0 18px; }
+.related-grid { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:12px; }
+.related-card { display:flex; flex-direction:column; gap:6px; padding:18px 20px;
+  background:var(--bg-subtle); border-radius:18px; color:var(--fg); }
+.related-card:hover { background:var(--fill-hover); text-decoration:none; }
+.related-meta { font-size:12px; color:var(--fg-tertiary); font-variant-numeric:tabular-nums; }
+.related-title { font-size:15px; font-weight:500; line-height:1.4;
+  display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+
+/* 离线全量保存：胶囊按钮 + 悬浮状态提示 */
+.offline-box { position:relative; display:inline-flex; align-items:center; gap:6px; }
+.offline-btn, .offline-clear { min-height:30px; padding:0 12px; border-radius:980px;
+  border:1px solid var(--line); background:var(--fill); color:var(--link);
+  font:inherit; font-size:12px; cursor:pointer; }
+.offline-btn:hover, .offline-clear:hover { background:var(--fill-hover); }
+.offline-clear { color:var(--fg-secondary); padding:0 9px; }
+.offline-status { position:absolute; top:calc(100% + 8px); right:0; z-index:5;
+  font-size:11px; color:var(--fg-secondary); background:var(--bg-subtle);
+  border:1px solid var(--line-soft); border-radius:980px; padding:3px 10px;
+  white-space:nowrap; pointer-events:none; }
+.offline-status:empty { display:none; }
+
 /* 页脚：apple.com 小字多列 */
 footer { margin-top:72px; padding:24px 0 40px; border-top:1px solid var(--line-soft);
   color:var(--fg-tertiary); font-size:12px; line-height:1.6; }
@@ -564,7 +600,10 @@ footer a:hover { color:var(--fg); }
 
 @media (max-width:620px) {
   #wrapper { padding:0 18px 60px; }
-  .global-nav-inner { padding:0 18px; gap:12px; }
+  .global-nav-inner { padding:0 18px; gap:12px; overflow-x:auto;
+    -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+  .global-nav-inner::-webkit-scrollbar { display:none; }
+  .global-nav-inner > a, .site-nav { flex:0 0 auto; }
   .site-nav { gap:16px; }
   .page-head { padding:36px 0 24px; }
   h1 { font-size:28px; }
@@ -580,6 +619,9 @@ footer a:hover { color:var(--fg); }
   .post-header h2 { font-size:26px; }
   .pager { grid-template-columns:1fr; }
   .archive-row .day { min-width:68px; }
+  .related-grid { grid-template-columns:1fr; }
+  .offline-btn, .offline-clear { min-height:44px; }
+  .offline-status { right:-18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior:auto; }
@@ -864,15 +906,115 @@ UI_JS = r"""
 
   // 8. 返回来源列表位置：读取 ?from= 并同步返回链接与上下篇导航
   var from = new URLSearchParams(location.search).get('from') || '/';
-  if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive)?\/?$/.test(from)) from = '/';
+    if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive|topics|links)?\/?$/.test(from)) from = '/';
   var back = document.querySelector('.back-link');
   if (back) {
     back.setAttribute('href', (document.body.getAttribute('data-site-url') || '') + from);
-    back.textContent = from === '/archive/' ? '← 返回归档' : (from === '/' ? '← 返回首页' : '← 返回列表');
+    back.textContent = from === '/archive/' ? '← 返回归档'
+      : (from === '/topics/' ? '← 返回话题'
+      : (from === '/links/' ? '← 返回链接'
+      : (from === '/' ? '← 返回首页' : '← 返回列表')));
   }
   document.querySelectorAll('.pager a').forEach(function (a) {
     a.setAttribute('href', a.getAttribute('href') + '?from=' + from);
   });
+
+  // 9. 链接导航页：纯前端过滤域名 / URL / 来源标题
+  var linkFilter = document.getElementById('link-filter');
+  if (linkFilter) {
+    var linkRows = Array.prototype.slice.call(document.querySelectorAll('.link-row'));
+    var linkGroups = Array.prototype.slice.call(document.querySelectorAll('.link-group'));
+    var linkMeta = document.getElementById('link-filter-meta');
+    linkFilter.addEventListener('input', function () {
+      var terms = linkFilter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      var shown = 0;
+      linkRows.forEach(function (row) {
+        var key = row.getAttribute('data-key') || '';
+        var ok = terms.every(function (t) { return key.indexOf(t) !== -1; });
+        row.hidden = !ok;
+        if (ok) shown++;
+      });
+      linkGroups.forEach(function (g) {
+        g.hidden = !g.querySelector('.link-row:not([hidden])');
+      });
+      if (linkMeta) linkMeta.textContent = terms.length ? '匹配 ' + shown + ' 条链接' : '';
+    });
+  }
+
+  // 10. 离线全量保存：独立 Cache Storage，分批写入并显示进度，可取消 / 清除
+  var offlineBox = document.getElementById('offline-box');
+  if (offlineBox) {
+    var OFFLINE_CACHE = 'ixic-offline-full';
+    var saveBtn = document.getElementById('offline-btn');
+    var clearBtn = document.getElementById('offline-clear');
+    var statusEl = document.getElementById('offline-status');
+    var running = false, cancelFlag = false;
+    function refreshState() {
+      if (!('caches' in window)) return;
+      caches.has(OFFLINE_CACHE).then(function (ok) {
+        if (clearBtn) clearBtn.hidden = !ok;
+        if (saveBtn && !running) saveBtn.textContent = ok ? '更新离线包' : '离线保存';
+        if (statusEl && ok && !running) statusEl.textContent = '已保存全站，可离线浏览';
+      }).catch(function () {});
+    }
+    refreshState();
+    if (saveBtn) saveBtn.addEventListener('click', function () {
+      if (running) { cancelFlag = true; saveBtn.textContent = '正在取消…'; return; }
+      if (!('caches' in window) || !('serviceWorker' in navigator)) {
+        if (statusEl) statusEl.textContent = '当前浏览器不支持离线保存';
+        return;
+      }
+      running = true; cancelFlag = false;
+      saveBtn.textContent = '取消保存';
+      if (statusEl) statusEl.textContent = '准备离线清单…';
+      fetch('/offline-manifest.json', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('清单读取失败');
+        return r.json();
+      }).then(function (m) {
+        var urls = m.urls || [];
+        return caches.open(OFFLINE_CACHE).then(function (c) {
+          return c.keys().then(function (keys) {
+            return Promise.all(keys.map(function (k) { return c.delete(k); }));
+          }).then(function () {
+            var i = 0, ok = 0, fail = 0, CONC = 6;
+            function worker() {
+              if (cancelFlag || i >= urls.length) return Promise.resolve();
+              var u = urls[i++];
+              return c.add(new Request(u, { cache: 'reload' })).then(function () { ok++; })
+                .catch(function () { fail++; })
+                .then(function () {
+                  if (statusEl) statusEl.textContent = '已保存 ' + (ok + fail) + ' / ' + urls.length
+                    + (fail ? '（失败 ' + fail + '）' : '');
+                  return worker();
+                });
+            }
+            var pool = [];
+            for (var n = 0; n < Math.min(CONC, urls.length); n++) pool.push(worker());
+            return Promise.all(pool).then(function () {
+              if (cancelFlag) {
+                return caches.delete(OFFLINE_CACHE).then(function () {
+                  if (statusEl) statusEl.textContent = '已取消，未保留离线包';
+                });
+              }
+              if (statusEl) statusEl.textContent = '已保存 ' + ok + ' 项，可离线浏览'
+                + (fail ? '（' + fail + ' 项失败）' : '');
+            });
+          });
+        });
+      }).catch(function (err) {
+        if (statusEl) statusEl.textContent = '保存失败：' + (err && err.message ? err.message : '网络异常');
+      }).finally(function () {
+        running = false;
+        refreshState();
+      });
+    });
+    if (clearBtn) clearBtn.addEventListener('click', function () {
+      caches.delete(OFFLINE_CACHE).then(function () {
+        if (statusEl) statusEl.textContent = '已清除离线包';
+        refreshState();
+      });
+    });
+  }
 })();
 """
 
@@ -957,6 +1099,8 @@ def render_page(
     nav_items = [
         ("home", "首页", f"{site_url}/"),
         ("archive", "全部归档", f"{site_url}/archive/"),
+        ("topics", "话题", f"{site_url}/topics/"),
+        ("links", "链接", f"{site_url}/links/"),
         ("rss", "RSS", f"{site_url}/rss.xml"),
         ("tg", "Telegram", f"https://t.me/{channel}"),
     ]
@@ -1012,6 +1156,11 @@ def render_page(
         <button type="button" data-mode="light" aria-pressed="false">浅色</button>
         <button type="button" data-mode="dark" aria-pressed="false">深色</button>
       </div>
+      <div class="offline-box" id="offline-box">
+        <button id="offline-btn" class="offline-btn" type="button">离线保存</button>
+        <button id="offline-clear" class="offline-clear" type="button" aria-label="清除离线包" hidden>清除</button>
+        <span id="offline-status" class="offline-status" role="status" aria-live="polite"></span>
+      </div>
     </div>
   </div>
   {f'<p class="site-desc">{esc(description)}</p>' if description else ''}
@@ -1024,6 +1173,8 @@ def render_page(
   <div class="footer-links">
     <a href="{esc(site_url)}/">首页</a>
     <a href="{esc(site_url)}/archive/">全部归档</a>
+    <a href="{esc(site_url)}/topics/">话题导航</a>
+    <a href="{esc(site_url)}/links/">链接导航</a>
     <a href="{esc(site_url)}/rss.xml">RSS</a>
     <a href="{esc(site_url)}/feed.json">JSON Feed</a>
     <a href="https://t.me/{esc(channel)}" target="_blank" rel="noopener">Telegram 原频道</a>
@@ -1092,7 +1243,7 @@ def render_post_content(post: dict) -> str:
 def article_href(post_id: str, site_url: str, from_path: str = "/") -> str:
     """文章页链接携带来源列表路径；白名单校验防开放重定向。"""
     safe = from_path if from_path and re.fullmatch(
-        r"/(page/\d+|per/\d+(/\d+)?|all|archive)?/?", from_path
+        r"/(page/\d+|per/\d+(/\d+)?|all|archive|topics|links)?/?", from_path
     ) else "/"
     return f"{site_url}/posts/{post_id}.html?from={urllib.parse.quote(safe, safe='/')}"
 
@@ -1278,6 +1429,240 @@ def render_archive(data: dict, site_url: str) -> str:
     return '<div id="archive-list">\n' + "\n".join(parts) + "\n</div>"
 
 
+# ---------- P2：话题导航 / 链接导航 / 相关文章 ----------
+
+def anchor_slug(text: str) -> str:
+    """锚点 ID：保留中文、字母、数字与连字符，结果确定性。"""
+    s = re.sub(r"[^\w\u4e00-\u9fff-]+", "-", text.strip().casefold()).strip("-")
+    return s[:48] or "x"
+
+
+def unique_slugs(names: list[str]) -> list[str]:
+    """为同名锚点追加序号，避免重复 id。"""
+    used: set[str] = set()
+    out = []
+    for name in names:
+        base = anchor_slug(name)
+        slug, n = base, 2
+        while slug in used:
+            slug = f"{base}-{n}"
+            n += 1
+        used.add(slug)
+        out.append(slug)
+    return out
+
+
+def extract_topics(posts: list[dict]) -> list[dict]:
+    """提取 #话题：先剔除 URL 中的 # 片段，再按大小写无关归一，避免重复标签。"""
+    groups: dict[str, list[dict]] = {}
+    canon: dict[str, str] = {}
+    for p in posts:
+        clean = URL_RE.sub(" ", p.get("text", ""))
+        seen: set[str] = set()
+        for raw in TAG_RE.findall(clean):
+            tag = raw.strip().rstrip(PUNCT_TAIL).strip("_")
+            if not tag or tag.isdigit() or len(tag) > 24:
+                continue
+            key = tag.casefold()
+            display = canon.setdefault(key, tag)
+            if display in seen:
+                continue
+            seen.add(display)
+            groups.setdefault(display, []).append(p)
+    return sorted(
+        ({"tag": tag, "posts": items} for tag, items in groups.items()),
+        key=lambda x: (-len(x["posts"]), x["tag"].casefold()),
+    )
+
+
+def extract_links(posts: list[dict]) -> list[dict]:
+    """提取正文外链并按域名分组，按 (域名, URL) 去重；剔除本站链接。"""
+    groups: dict[str, dict] = {}
+    seen: set[tuple[str, str]] = set()
+    for p in posts:
+        for raw in URL_RE.findall(p.get("text", "")):
+            url = raw.rstrip(PUNCT_TAIL)
+            if len(url) > 500:
+                continue
+            try:
+                host = (urllib.parse.urlparse(url).hostname or "").lower()
+            except ValueError:
+                continue
+            if not host or "." not in host or host in ("tg.ixic.eu.org", "www.tg.ixic.eu.org"):
+                continue
+            domain = host[4:] if host.startswith("www.") else host
+            key = (domain, url)
+            if key in seen:
+                continue
+            seen.add(key)
+            groups.setdefault(domain, {"domain": domain, "links": []})["links"].append(
+                {"url": url, "id": p["id"], "title": post_title(p)}
+            )
+    return sorted(groups.values(), key=lambda g: (-len(g["links"]), g["domain"]))
+
+
+def render_topics(data: dict, site_url: str) -> str:
+    """话题导航页：胶囊跳转 + 按话题折叠的关联文章列表。"""
+    esc = lambda s: html.escape(s, quote=True)
+    topics = extract_topics(data["posts"])
+    slugs = unique_slugs([t["tag"] for t in topics])
+    nav = '<nav class="month-nav" aria-label="按话题跳转">' + "".join(
+        f'<a href="#t-{esc(s)}">#{esc(t["tag"])}<span class="nav-count">{len(t["posts"])}</span></a>'
+        for t, s in zip(topics[:80], slugs[:80])
+    ) + "</nav>"
+    parts = [
+        f'<p class="list-heading">共 {len(topics)} 个话题标签'
+        f'<span class="count-chip">按出现次数排序 · 点击编号进入文章</span></p>',
+        nav,
+    ]
+    for t, slug in zip(topics, slugs):
+        rows = "".join(
+            f'<div class="archive-row"><span class="day">{esc(format_post_time(p["datetime"])[0][5:10])}</span>'
+            f'<a href="{esc(article_href(p["id"], site_url, "/topics/"))}">{esc(post_title(p))}</a>'
+            f'<span class="anon">#{p["id"]}</span></div>'
+            for p in t["posts"]
+        )
+        parts.append(
+            f'<details class="archive-month" id="t-{esc(slug)}" open>'
+            f'<summary><span class="month-name">#{esc(t["tag"])}</span>'
+            f'<span class="month-count">{len(t["posts"])} 篇</span></summary>'
+            f'{rows}</details>'
+        )
+    return '<div id="topics-list">\n' + "\n".join(parts) + "\n</div>"
+
+
+def render_links(data: dict, site_url: str) -> str:
+    """链接导航页：按域名聚合全部外链，支持纯前端过滤与来源回跳。"""
+    esc = lambda s: html.escape(s, quote=True)
+    groups = extract_links(data["posts"])
+    total = sum(len(g["links"]) for g in groups)
+    slugs = unique_slugs([g["domain"] for g in groups])
+    nav = '<nav class="month-nav" aria-label="按域名跳转">' + "".join(
+        f'<a href="#d-{esc(s)}">{esc(g["domain"])}<span class="nav-count">{len(g["links"])}</span></a>'
+        for g, s in zip(groups[:80], slugs[:80])
+    ) + "</nav>"
+    parts = [
+        f'<p class="list-heading">共 {len(groups)} 个域名 · {total} 条外链'
+        f'<span class="count-chip">#编号可回到本站来源文章</span></p>',
+        '<div class="link-filter-wrap">'
+        '<input id="link-filter" class="search-input" type="search" '
+        'placeholder="过滤域名、链接或来源标题…" aria-label="过滤链接" autocomplete="off">'
+        '<p id="link-filter-meta" class="search-meta" aria-live="polite"></p></div>',
+        nav,
+    ]
+    for g, slug in zip(groups, slugs):
+        rows = []
+        for l in g["links"]:
+            label = l["url"] if len(l["url"]) <= 110 else l["url"][:107] + "…"
+            key = (g["domain"] + " " + l["url"] + " " + l["title"]).casefold()
+            rows.append(
+                f'<div class="archive-row link-row" data-key="{esc(key)}">'
+                f'<a class="link-url" href="{esc(l["url"])}" target="_blank" rel="noopener noreferrer">{esc(label)} ↗</a>'
+                f'<a class="anon" href="{esc(article_href(l["id"], site_url, "/links/"))}" '
+                f'title="{esc(l["title"])}">#{l["id"]}</a></div>'
+            )
+        parts.append(
+            f'<details class="archive-month link-group" id="d-{esc(slug)}" open>'
+            f'<summary><span class="month-name">{esc(g["domain"])}</span>'
+            f'<span class="month-count">{len(g["links"])} 条</span></summary>'
+            + "".join(rows) + "</details>"
+        )
+    return '<div id="links-list">\n' + "\n".join(parts) + "\n</div>"
+
+
+_TOKEN_RE = re.compile(r"[\u4e00-\u9fff]+|[a-z0-9_]+")
+
+
+def _text_features(text: str) -> dict[str, float]:
+    """中文 bigram + 英文词 + #标签 词袋，用于无依赖的相关度计算。"""
+    feats: dict[str, float] = {}
+    for seg in _TOKEN_RE.findall(text.casefold()):
+        if "\u4e00" <= seg[0] <= "\u9fff":
+            for i in range(len(seg) - 1):
+                tok = seg[i:i + 2]
+                feats[tok] = feats.get(tok, 0.0) + 1.0
+            if len(seg) == 1:
+                feats[seg] = feats.get(seg, 0.0) + 1.0
+        elif len(seg) >= 2:
+            feats[seg] = feats.get(seg, 0.0) + 1.0
+    return feats
+
+
+def _related_index(posts: list[dict]) -> tuple[list[dict[str, float]], list[list[str]], dict[str, float]]:
+    """预计算全站 TF-IDF 向量与每篇话题集合，确定性排序。"""
+    docs = []
+    tags = []
+    df: dict[str, int] = {}
+    for p in posts:
+        feats = _text_features(post_title(p) + " " + p.get("text", ""))
+        docs.append(feats)
+        clean = URL_RE.sub(" ", p.get("text", ""))
+        tags.append(sorted({t.strip().rstrip(PUNCT_TAIL).casefold()
+                            for t in TAG_RE.findall(clean) if t.strip().rstrip(PUNCT_TAIL)}))
+        for tok in feats:
+            df[tok] = df.get(tok, 0) + 1
+    n = max(1, len(posts))
+    idf = {tok: 1.0 + math.log((n + 1) / (cnt + 1)) for tok, cnt in df.items()}
+    vecs = []
+    for feats in docs:
+        v = {tok: cnt * idf[tok] for tok, cnt in feats.items()}
+        norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
+        vecs.append({tok: x / norm for tok, x in v.items()})
+    return vecs, tags, idf
+
+
+def render_related(post: dict, posts: list[dict], vecs: list[dict], tags: list[list[str]], idx: int, site_url: str) -> str:
+    """文章页底部推荐 4 条相关文章：主题余弦相似度 + 共同话题 + 时间邻近度。"""
+    if len(posts) < 2:
+        return ""
+    vec = vecs[idx]
+    tag_set = set(tags[idx])
+    try:
+        ts = datetime.fromisoformat(post["datetime"].replace("Z", "+00:00"))
+        if ts.tzinfo is None:
+            ts = ts.replace(tzinfo=timezone.utc)
+    except (ValueError, AttributeError):
+        ts = None
+    scored = []
+    for j, other in enumerate(posts):
+        if j == idx:
+            continue
+        ov = vecs[j]
+        cos = sum(v * ov.get(k, 0.0) for k, v in vec.items())
+        shared = len(tag_set & set(tags[j]))
+        proximity = 0.0
+        if ts:
+            try:
+                ots = datetime.fromisoformat(other["datetime"].replace("Z", "+00:00"))
+                if ots.tzinfo is None:
+                    ots = ots.replace(tzinfo=timezone.utc)
+                proximity = 0.12 * math.exp(-abs((ts - ots).days) / 45.0)
+            except (ValueError, AttributeError):
+                pass
+        score = cos + 0.18 * min(3, shared) + proximity
+        scored.append((score, int(other["id"]), j, other))
+    scored.sort(key=lambda x: (-x[0], -x[1]))
+    picks = scored[:4]
+    esc = lambda s: html.escape(s, quote=True)
+    cards = []
+    for _, _, _, p in picks:
+        date_label, clock, _ = format_post_time(p["datetime"])
+        day = date_label[5:10] if len(date_label) >= 10 else date_label
+        excerpt = re.sub(r"<[^>]+>", "", post_title(p))
+        if len(excerpt) > 76:
+            excerpt = excerpt[:73] + "…"
+        cards.append(
+            f'<a class="related-card" href="{esc(site_url)}/posts/{p["id"]}.html">'
+            f'<span class="related-meta">{esc(day)} {esc(clock)} · #{p["id"]}</span>'
+            f'<span class="related-title">{esc(excerpt)}</span></a>'
+        )
+    return (
+        '<section class="related" aria-label="相关文章">'
+        '<h3 class="related-heading">相关文章</h3>'
+        '<div class="related-grid">' + "".join(cards) + "</div></section>"
+    )
+
+
 def feed_content_html(post: dict, site_url: str) -> str:
     """RSS / JSON Feed 正文：追加本地化图片的绝对 URL，保证订阅器能显示图片。"""
     alt = html.escape(post_title(post), quote=True)
@@ -1374,6 +1759,30 @@ def pinyin_text(text: str) -> str:
     return " ".join(v for v in dict.fromkeys(variants) if v).lower()
 
 
+def build_offline_manifest(posts: list[dict], updated: str) -> dict:
+    """离线全量清单：所有列表页、文章页、导航页、静态资源与本地化图片，确定性排序。"""
+    urls = {
+        "/", "/archive/", "/topics/", "/links/", "/search-index.json", "/manifest.webmanifest",
+        f"/assets/site.css?v={ASSET_VER}",
+        f"/assets/ui.js?v={ASSET_VER}",
+        f"/assets/search.js?v={ASSET_VER}",
+    }
+    for size in PAGE_SIZES:
+        per = size if size > 0 else max(1, len(posts))
+        total_pages = max(1, (len(posts) + per - 1) // per)
+        for page_no in range(1, total_pages + 1):
+            rel = list_rel_path(page_no, size)
+            urls.add("/" + rel[:-len("index.html")])
+    for p in posts:
+        urls.add(f"/posts/{p['id']}.html")
+        for meta in p.get("photo_meta") or []:
+            for k in ("orig", "w480", "w960"):
+                v = meta.get(k, "")
+                if isinstance(v, str) and v.startswith("/media/"):
+                    urls.add(v)
+    return {"version": GENERATOR_VER, "updated": updated, "urls": sorted(urls)}
+
+
 def render_sitemap(urls: list[str], updated: str) -> str:
     """生成 sitemap.xml，覆盖首页、全部分页、归档与文章页。"""
     esc = lambda s: html.escape(s, quote=True)
@@ -1385,8 +1794,9 @@ def render_sitemap(urls: list[str], updated: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-SW_JS = r"""const CACHE = 'ixic-static-v2';
-const PRECACHE = ['/', '/manifest.webmanifest', '/archive/'];
+SW_JS = r"""const CACHE = 'ixic-static-v3';
+const OFFLINE_CACHE = 'ixic-offline-full';
+const PRECACHE = ['/', '/manifest.webmanifest', '/archive/', '/topics/', '/links/'];
 const MAX_ENTRIES = 200;
 // 限制缓存条目数，避免长期浏览撑爆浏览器 Storage
 function trimCache(cache) {
@@ -1403,8 +1813,9 @@ self.addEventListener('install', function (e) {
     .then(function () { return self.skipWaiting(); }).catch(function () {}));
 });
 self.addEventListener('activate', function (e) {
+  // 保留用户主动保存的全量离线包，仅清理常规缓存
   e.waitUntil(caches.keys().then(function (keys) {
-    return Promise.all(keys.filter(function (k) { return k !== CACHE; })
+    return Promise.all(keys.filter(function (k) { return k !== CACHE && k !== OFFLINE_CACHE; })
       .map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
@@ -1428,9 +1839,14 @@ self.addEventListener('fetch', function (e) {
       return hit || fetch(e.request).then(put);
     }));
   } else {
-    // HTML/JSON：网络优先保证 15 分钟更新生效，离线回退缓存
+    // HTML/JSON：网络优先保证 15 分钟更新生效，离线回退常规缓存与全量离线包
     e.respondWith(fetch(e.request).then(put).catch(function () {
-      return caches.match(e.request).then(function (hit) { return hit || caches.match('/index.html'); });
+      var ignore = e.request.mode === 'navigate' ? { ignoreSearch: true } : {};
+      return caches.match(e.request, ignore).then(function (hit) {
+        if (hit) return hit;
+        return caches.open(OFFLINE_CACHE).then(function (c) { return c.match(e.request, ignore); })
+          .then(function (h) { return h || caches.match('/index.html'); });
+      });
     }));
   }
 });
@@ -1492,6 +1908,8 @@ def build_site(
     try:
         (tmp / "posts").mkdir()
         (tmp / "archive").mkdir()
+        (tmp / "topics").mkdir()
+        (tmp / "links").mkdir()
         (tmp / "page").mkdir()
         assets = tmp / "assets"
         assets.mkdir()
@@ -1594,6 +2012,29 @@ def build_site(
         )
         sitemap_urls.append(f"{site_url}/archive/")
 
+        # 话题导航与链接导航：从全量消息静态提取，纳入 sitemap 与 SW 预缓存
+        (tmp / "topics" / "index.html").write_text(
+            render_page(
+                "话题导航 · " + data["title"], data["description"],
+                render_topics(data, site_url), site_url, data["channel"],
+                active="topics", og_image=og_image,
+                stats=f"{len(extract_topics(posts))} 个话题", last_updated=last_updated,
+            ),
+            encoding="utf-8",
+        )
+        sitemap_urls.append(f"{site_url}/topics/")
+        (tmp / "links" / "index.html").write_text(
+            render_page(
+                "链接导航 · " + data["title"], data["description"],
+                render_links(data, site_url), site_url, data["channel"],
+                active="links", og_image=og_image,
+                stats=f"{sum(len(g['links']) for g in extract_links(posts))} 条外链",
+                last_updated=last_updated,
+            ),
+            encoding="utf-8",
+        )
+        sitemap_urls.append(f"{site_url}/links/")
+
         # 搜索索引：纯前端即时搜索，含全拼与首字母
         search_items = [
             {
@@ -1612,7 +2053,8 @@ def build_site(
             encoding="utf-8",
         )
 
-        # 每篇文章独立页 + 上下篇导航
+        # 每篇文章独立页 + 上下篇导航 + 相关文章推荐
+        rel_vecs, rel_tags, _ = _related_index(posts)
         for idx, p in enumerate(posts):
             newer = posts[idx - 1] if idx > 0 else None
             older = posts[idx + 1] if idx + 1 < len(posts) else None
@@ -1639,6 +2081,7 @@ def build_site(
                 f'<a href="{html.escape(p["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文 ↗</a>'
                 f'<button id="share-btn" class="share-btn" type="button" aria-label="分享这篇文章">分享本文</button>'
                 f'</div>{pager}'
+                + render_related(p, posts, rel_vecs, rel_tags, idx, site_url)
             )
             article_og = p["photos"][0] if p["photos"] else og_image
             if article_og.startswith("/"):
@@ -1670,6 +2113,11 @@ def build_site(
         )
         (tmp / "robots.txt").write_text(
             f"User-agent: *\nAllow: /\nSitemap: {site_url}/sitemap.xml\n",
+            encoding="utf-8",
+        )
+        (tmp / "offline-manifest.json").write_text(
+            json.dumps(build_offline_manifest(posts, latest_iso),
+                       ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
         # 自定义 404：带全站搜索与返回入口，GitHub Pages 自动识别根目录 404.html
