@@ -1777,6 +1777,13 @@ def main() -> int:
                 "tgme_widget_message_sticker", "tgme_widget_message_roundvideo",
             )}
             print("[info] 首页附件类型统计:", kinds, flush=True)
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                (cache_dir / "attachment_probe.json").write_text(
+                    json.dumps(kinds, ensure_ascii=False, indent=2), encoding="utf-8"
+                )
+            except OSError:
+                pass
 
         # 在线模式默认本地化图片；离线夹具默认跳过联网，除非显式 --media
         local_media = (not args.no_media) and (not args.source or args.media)
