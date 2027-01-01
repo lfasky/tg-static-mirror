@@ -214,19 +214,6 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
 .related-title { font-size:15px; font-weight:500; line-height:1.4;
   display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
 
-/* 离线全量保存：胶囊按钮 + 悬浮状态提示 */
-.offline-box { position:relative; display:inline-flex; align-items:center; gap:6px; }
-.offline-btn, .offline-clear { min-height:30px; padding:0 12px; border-radius:980px;
-  border:1px solid var(--line); background:var(--fill); color:var(--link);
-  font:inherit; font-size:12px; cursor:pointer; }
-.offline-btn:hover, .offline-clear:hover { background:var(--fill-hover); }
-.offline-clear { color:var(--fg-secondary); padding:0 9px; }
-.offline-status { position:absolute; top:calc(100% + 8px); right:0; z-index:5;
-  font-size:11px; color:var(--fg-secondary); background:var(--bg-subtle);
-  border:1px solid var(--line-soft); border-radius:980px; padding:3px 10px;
-  white-space:nowrap; pointer-events:none; }
-.offline-status:empty { display:none; }
-
 /* 页脚：apple.com 小字多列 */
 footer { margin-top:72px; padding:24px 0 40px; border-top:1px solid var(--line-soft);
   color:var(--fg-tertiary); font-size:12px; line-height:1.6; }
@@ -263,8 +250,6 @@ footer a:hover { color:var(--fg); }
   .pager { grid-template-columns:1fr; }
   .archive-row .day { min-width:68px; }
   .related-grid { grid-template-columns:1fr; }
-  .offline-btn, .offline-clear { min-height:44px; }
-  .offline-status { right:-18px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior:auto; }
