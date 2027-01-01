@@ -164,13 +164,113 @@
 
   // 8. 返回来源列表位置：读取 ?from= 并同步返回链接与上下篇导航
   var from = new URLSearchParams(location.search).get('from') || '/';
-  if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive)?\/?$/.test(from)) from = '/';
+    if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive|topics|links)?\/?$/.test(from)) from = '/';
   var back = document.querySelector('.back-link');
   if (back) {
     back.setAttribute('href', (document.body.getAttribute('data-site-url') || '') + from);
-    back.textContent = from === '/archive/' ? '← 返回归档' : (from === '/' ? '← 返回首页' : '← 返回列表');
+    back.textContent = from === '/archive/' ? '← 返回归档'
+      : (from === '/topics/' ? '← 返回话题'
+      : (from === '/links/' ? '← 返回链接'
+      : (from === '/' ? '← 返回首页' : '← 返回列表')));
   }
   document.querySelectorAll('.pager a').forEach(function (a) {
     a.setAttribute('href', a.getAttribute('href') + '?from=' + from);
   });
+
+  // 9. 链接导航页：纯前端过滤域名 / URL / 来源标题
+  var linkFilter = document.getElementById('link-filter');
+  if (linkFilter) {
+    var linkRows = Array.prototype.slice.call(document.querySelectorAll('.link-row'));
+    var linkGroups = Array.prototype.slice.call(document.querySelectorAll('.link-group'));
+    var linkMeta = document.getElementById('link-filter-meta');
+    linkFilter.addEventListener('input', function () {
+      var terms = linkFilter.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+      var shown = 0;
+      linkRows.forEach(function (row) {
+        var key = row.getAttribute('data-key') || '';
+        var ok = terms.every(function (t) { return key.indexOf(t) !== -1; });
+        row.hidden = !ok;
+        if (ok) shown++;
+      });
+      linkGroups.forEach(function (g) {
+        g.hidden = !g.querySelector('.link-row:not([hidden])');
+      });
+      if (linkMeta) linkMeta.textContent = terms.length ? '匹配 ' + shown + ' 条链接' : '';
+    });
+  }
+
+  // 10. 离线全量保存：独立 Cache Storage，分批写入并显示进度，可取消 / 清除
+  var offlineBox = document.getElementById('offline-box');
+  if (offlineBox) {
+    var OFFLINE_CACHE = 'ixic-offline-full';
+    var saveBtn = document.getElementById('offline-btn');
+    var clearBtn = document.getElementById('offline-clear');
+    var statusEl = document.getElementById('offline-status');
+    var running = false, cancelFlag = false;
+    function refreshState() {
+      if (!('caches' in window)) return;
+      caches.has(OFFLINE_CACHE).then(function (ok) {
+        if (clearBtn) clearBtn.hidden = !ok;
+        if (saveBtn && !running) saveBtn.textContent = ok ? '更新离线包' : '离线保存';
+        if (statusEl && ok && !running) statusEl.textContent = '已保存全站，可离线浏览';
+      }).catch(function () {});
+    }
+    refreshState();
+    if (saveBtn) saveBtn.addEventListener('click', function () {
+      if (running) { cancelFlag = true; saveBtn.textContent = '正在取消…'; return; }
+      if (!('caches' in window) || !('serviceWorker' in navigator)) {
+        if (statusEl) statusEl.textContent = '当前浏览器不支持离线保存';
+        return;
+      }
+      running = true; cancelFlag = false;
+      saveBtn.textContent = '取消保存';
+      if (statusEl) statusEl.textContent = '准备离线清单…';
+      fetch('/offline-manifest.json', { cache: 'no-store' }).then(function (r) {
+        if (!r.ok) throw new Error('清单读取失败');
+        return r.json();
+      }).then(function (m) {
+        var urls = m.urls || [];
+        return caches.open(OFFLINE_CACHE).then(function (c) {
+          return c.keys().then(function (keys) {
+            return Promise.all(keys.map(function (k) { return c.delete(k); }));
+          }).then(function () {
+            var i = 0, ok = 0, fail = 0, CONC = 6;
+            function worker() {
+              if (cancelFlag || i >= urls.length) return Promise.resolve();
+              var u = urls[i++];
+              return c.add(new Request(u, { cache: 'reload' })).then(function () { ok++; })
+                .catch(function () { fail++; })
+                .then(function () {
+                  if (statusEl) statusEl.textContent = '已保存 ' + (ok + fail) + ' / ' + urls.length
+                    + (fail ? '（失败 ' + fail + '）' : '');
+                  return worker();
+                });
+            }
+            var pool = [];
+            for (var n = 0; n < Math.min(CONC, urls.length); n++) pool.push(worker());
+            return Promise.all(pool).then(function () {
+              if (cancelFlag) {
+                return caches.delete(OFFLINE_CACHE).then(function () {
+                  if (statusEl) statusEl.textContent = '已取消，未保留离线包';
+                });
+              }
+              if (statusEl) statusEl.textContent = '已保存 ' + ok + ' 项，可离线浏览'
+                + (fail ? '（' + fail + ' 项失败）' : '');
+            });
+          });
+        });
+      }).catch(function (err) {
+        if (statusEl) statusEl.textContent = '保存失败：' + (err && err.message ? err.message : '网络异常');
+      }).finally(function () {
+        running = false;
+        refreshState();
+      });
+    });
+    if (clearBtn) clearBtn.addEventListener('click', function () {
+      caches.delete(OFFLINE_CACHE).then(function () {
+        if (statusEl) statusEl.textContent = '已清除离线包';
+        refreshState();
+      });
+    });
+  }
 })();
