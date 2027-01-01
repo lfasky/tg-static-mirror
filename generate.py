@@ -1521,6 +1521,28 @@ def build_site(
                     for p in posts
                 ]
                 posts = data["posts"]
+            # 清理历史遗留的未引用媒体（如旧版 jpg），避免孤儿文件撑大站点
+            keep = set()
+            for m in media_map.values():
+                for k in ("orig", "w480", "w960"):
+                    v = m.get(k, "")
+                    if v.startswith("/media/"):
+                        keep.add(v.rsplit("/", 1)[-1])
+            for u in all_urls:
+                if u.startswith("/media/"):
+                    keep.add(u.rsplit("/", 1)[-1])
+            media_dir = tmp / "media"
+            if media_dir.is_dir():
+                removed = 0
+                for f in media_dir.iterdir():
+                    if f.is_file() and f.name not in keep:
+                        try:
+                            f.unlink()
+                            removed += 1
+                        except OSError:
+                            pass
+                if removed:
+                    print(f"[info] 清理孤儿媒体 {removed} 个", flush=True)
         if not any("photo_meta" in p for p in posts):
             data = dict(data)
             data["posts"] = [
