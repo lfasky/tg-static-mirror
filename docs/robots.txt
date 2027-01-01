@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://tg.ixic.eu.org/sitemap.xml
