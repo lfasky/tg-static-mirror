@@ -5,8 +5,8 @@
   "start_url": "https://tg.ixic.eu.org/",
   "scope": "https://tg.ixic.eu.org/",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#ffffff",
+  "background_color": "#1d1d1f",
+  "theme_color": "#1d1d1f",
   "lang": "zh-CN",
   "icons": [
     {

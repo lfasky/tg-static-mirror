@@ -1,6 +1,17 @@
-const CACHE = 'ixic-static-v1';
-const PRECACHE = ['/', '/index.html', '/manifest.webmanifest', '/search-index.json', '/archive/'];
+const CACHE = 'ixic-static-v2';
+const PRECACHE = ['/', '/manifest.webmanifest', '/archive/'];
+const MAX_ENTRIES = 200;
+// 限制缓存条目数，避免长期浏览撑爆浏览器 Storage
+function trimCache(cache) {
+  return cache.keys().then(function (keys) {
+    if (keys.length <= MAX_ENTRIES) return;
+    return Promise.all(keys.slice(0, keys.length - MAX_ENTRIES).map(function (k) {
+      return cache.delete(k);
+    }));
+  });
+}
 self.addEventListener('install', function (e) {
+  // 搜索索引按需加载，不进预缓存，首屏省约 300KB
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(PRECACHE); })
     .then(function () { return self.skipWaiting(); }).catch(function () {}));
 });
@@ -16,7 +27,12 @@ self.addEventListener('fetch', function (e) {
   if (url.origin !== self.location.origin) return;
   var isMedia = url.pathname.indexOf('/media/') === 0 || /\.(webp|png|jpe?g|gif)$/.test(url.pathname);
   var put = function (res) {
-    if (res.ok) { var copy = res.clone(); caches.open(CACHE).then(function (c) { c.put(e.request, copy); }); }
+    if (res.ok) {
+      var copy = res.clone();
+      caches.open(CACHE).then(function (c) {
+        return c.put(e.request, copy).then(function () { return trimCache(c); });
+      }).catch(function () {});
+    }
     return res;
   };
   if (isMedia) {

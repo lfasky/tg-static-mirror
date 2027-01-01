@@ -1,0 +1,176 @@
+
+(function () {
+  // 1. Apple HIG 分段控件：自动 / 浅色 / 深色，localStorage 持久化
+  var seg = document.getElementById('theme-seg');
+  function current() {
+    var v = null;
+    try { v = localStorage.getItem('ixic-theme'); } catch (e) {}
+    return (v === 'light' || v === 'dark') ? v : 'auto';
+  }
+  function applyTheme(mode) {
+    if (mode === 'auto') document.documentElement.removeAttribute('data-theme');
+    else document.documentElement.setAttribute('data-theme', mode);
+    try { localStorage.setItem('ixic-theme', mode); } catch (e) {}
+    if (seg) seg.querySelectorAll('button[data-mode]').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-mode') === mode ? 'true' : 'false');
+    });
+  }
+  applyTheme(current());
+  if (seg) seg.addEventListener('click', function (e) {
+    var b = e.target.closest('button[data-mode]');
+    if (b) applyTheme(b.getAttribute('data-mode'));
+  });
+
+  // 2. 返回顶部按钮
+  var topBtn = document.getElementById('to-top');
+  if (topBtn) {
+    var onScroll = function () { topBtn.classList.toggle('show', window.scrollY > 400); };
+    window.addEventListener('scroll', onScroll, { passive: true });
+    onScroll();
+    topBtn.addEventListener('click', function () {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  }
+
+  // 3. 多图灯箱：按 post 分组，支持左右切换 / 键盘 / 点击背景关闭
+  var activePopover = null, activeBtns = [], activeIdx = 0;
+  function showAt(idx) {
+    if (!activePopover || !activeBtns.length) return;
+    activeIdx = (idx + activeBtns.length) % activeBtns.length;
+    var img = activePopover.querySelector('.lb-img');
+    var src = activeBtns[activeIdx].getAttribute('data-full') ||
+              activeBtns[activeIdx].querySelector('img').getAttribute('src');
+    var alt = activeBtns[activeIdx].querySelector('img').getAttribute('alt') || '';
+    img.src = src; img.alt = alt;
+    var count = activePopover.querySelector('.lb-count');
+    if (count) count.textContent = activeBtns.length > 1 ? (activeIdx + 1) + ' / ' + activeBtns.length : '';
+    var prev = activePopover.querySelector('.lb-prev');
+    var next = activePopover.querySelector('.lb-next');
+    if (prev) prev.hidden = activeBtns.length < 2;
+    if (next) next.hidden = activeBtns.length < 2;
+  }
+  document.addEventListener('click', function (e) {
+    var trigger = e.target.closest('.photo-btn[data-lb]');
+    if (trigger && activePopover !== document.getElementById(trigger.getAttribute('data-lb'))) {
+      var id = trigger.getAttribute('data-lb');
+      activePopover = document.getElementById(id);
+      activeBtns = Array.prototype.slice.call(document.querySelectorAll('.photo-btn[data-lb="' + id + '"]'));
+      showAt(activeBtns.indexOf(trigger));
+      return;
+    }
+    var nav = e.target.closest('.lb-nav');
+    if (nav && activePopover) {
+      e.preventDefault();
+      showAt(activeIdx + (nav.classList.contains('lb-next') ? 1 : -1));
+      return;
+    }
+    // 点击图片外的空白区域关闭灯箱
+    if (e.target.classList && e.target.classList.contains('lightbox') && activePopover) {
+      activePopover.hidePopover();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (e.key === 'ArrowLeft') { e.preventDefault(); showAt(activeIdx - 1); }
+    else if (e.key === 'ArrowRight') { e.preventDefault(); showAt(activeIdx + 1); }
+  });
+  // 触屏手势：左右滑动切图，双指缩放
+  var touchStart = null, pinchStart = 0;
+  document.addEventListener('touchstart', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (e.touches.length === 2) {
+      var dx = e.touches[0].clientX - e.touches[1].clientX;
+      var dy = e.touches[0].clientY - e.touches[1].clientY;
+      pinchStart = Math.sqrt(dx * dx + dy * dy);
+      touchStart = null;
+    } else if (e.touches.length === 1) {
+      touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      pinchStart = 0;
+    }
+  }, { passive: true });
+  document.addEventListener('touchmove', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open') || e.touches.length !== 2 || !pinchStart) return;
+    var dx = e.touches[0].clientX - e.touches[1].clientX;
+    var dy = e.touches[0].clientY - e.touches[1].clientY;
+    var scale = Math.min(3, Math.max(1, Math.sqrt(dx * dx + dy * dy) / pinchStart));
+    var img = activePopover.querySelector('.lb-img');
+    if (img) img.style.transform = 'scale(' + scale.toFixed(2) + ')';
+  }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (e.touches.length === 0) {
+      var img = activePopover.querySelector('.lb-img');
+      if (img) img.style.transform = '';
+      if (touchStart && activeBtns.length > 1) {
+        var t = e.changedTouches[0];
+        var dx = t.clientX - touchStart.x, dy = t.clientY - touchStart.y;
+        if (Math.abs(dx) > 44 && Math.abs(dx) > Math.abs(dy) * 1.4) showAt(activeIdx + (dx < 0 ? 1 : -1));
+      }
+      touchStart = null; pinchStart = 0;
+    }
+  }, { passive: true });
+
+  // 4. 每页条数切换：按当前页首条文章的位置定位目标页，避免切档后跳回第一页
+  var sizeSel = document.getElementById('pg-size-select');
+  if (sizeSel) sizeSel.addEventListener('change', function () {
+    var next = parseInt(sizeSel.value, 10);
+    var base = document.body.getAttribute('data-site-url') || '';
+    var start = parseInt(document.body.getAttribute('data-start') || '0', 10);
+    var page = next === 0 ? 1 : Math.floor(start / next) + 1;
+    var href;
+    if (next === 0) href = base + '/all/';
+    else if (next === 20) href = page === 1 ? base + '/' : base + '/page/' + page + '/';
+    else href = page === 1 ? base + '/per/' + next + '/' : base + '/per/' + next + '/' + page + '/';
+    window.location.href = href;
+  });
+
+  // 5. 分享本文：优先 Web Share API，降级复制链接
+  var shareBtn = document.getElementById('share-btn');
+  if (shareBtn) shareBtn.addEventListener('click', function () {
+    var url = location.href;
+    if (navigator.share) {
+      navigator.share({ title: document.title, url: url }).catch(function () {});
+    } else if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(url).then(function () {
+        shareBtn.textContent = '已复制链接';
+        setTimeout(function () { shareBtn.textContent = '分享本文'; }, 1800);
+      }).catch(function () {});
+    }
+  });
+
+  // 6. 键盘导航：J/K 上下条，G 首页，H 归档
+  var kbdIdx = -1;
+  document.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    var tag = (document.activeElement && document.activeElement.tagName) || '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('[popover]:popover-open')) return;
+    var key = e.key.toLowerCase();
+    var base = document.body.getAttribute('data-site-url') || '';
+    if (key === 'g') { window.location.href = base + '/'; return; }
+    if (key === 'h') { window.location.href = base + '/archive/'; return; }
+    if (key !== 'j' && key !== 'k') return;
+    var rows = Array.prototype.slice.call(document.querySelectorAll('.item, .archive-row'));
+    if (!rows.length) return;
+    e.preventDefault();
+    kbdIdx = Math.min(rows.length - 1, Math.max(0, kbdIdx + (key === 'j' ? 1 : -1)));
+    rows.forEach(function (r, i) { r.classList.toggle('kbd-active', i === kbdIdx); });
+    rows[kbdIdx].scrollIntoView({ behavior: 'smooth', block: 'center' });
+  });
+
+  // 7. PWA：注册 Service Worker，缓存已访问页与本地图片
+  if ('serviceWorker' in navigator && location.protocol.indexOf('http') === 0) {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  }
+
+  // 8. 返回来源列表位置：读取 ?from= 并同步返回链接与上下篇导航
+  var from = new URLSearchParams(location.search).get('from') || '/';
+  if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive)?\/?$/.test(from)) from = '/';
+  var back = document.querySelector('.back-link');
+  if (back) {
+    back.setAttribute('href', (document.body.getAttribute('data-site-url') || '') + from);
+    back.textContent = from === '/archive/' ? '← 返回归档' : (from === '/' ? '← 返回首页' : '← 返回列表');
+  }
+  document.querySelectorAll('.pager a').forEach(function (a) {
+    a.setAttribute('href', a.getAttribute('href') + '?from=' + from);
+  });
+})();
