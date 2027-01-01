@@ -17,6 +17,7 @@
 """
 
 import argparse
+import email.utils
 import hashlib
 import html
 import json
@@ -65,7 +66,8 @@ def sanitize_html(fragment: str) -> str:
             node.decompose()
             continue
         for attr in list(node.attrs):
-            if attr.startswith("on") or attr not in {"href", "title", "class"}:
+            # 不保留 class：避免 Telegram 消息里的样式类污染本站组件
+            if attr.startswith("on") or attr not in {"href", "title"}:
                 del node.attrs[attr]
         if node.name == "a":
             href = node.get("href", "")
@@ -200,9 +202,16 @@ def _media_candidates(url: str) -> list[str]:
 def _fetch_one_media(url: str, media_dir: Path, timeout: int) -> tuple[str, str]:
     """下载单张 Telegram CDN 图片；已缓存则直接复用，失败返回空字符串。"""
     key = media_key(url)
-    for existing in media_dir.glob(key + ".*"):
-        if existing.stat().st_size > 0:
-            return url, f"/media/{existing.name}"
+    # 清理上次中断留下的 .part，避免被下面的缓存命中误判为有效图片
+    for part in media_dir.glob(key + ".*.part"):
+        try:
+            part.unlink()
+        except OSError:
+            pass
+    for existing in sorted(media_dir.glob(key + ".*")):
+        if existing.suffix == ".part" or existing.stat().st_size == 0:
+            continue
+        return url, f"/media/{existing.name}"
     last_err = "未知错误"
     for candidate in _media_candidates(url):
         try:
@@ -243,6 +252,9 @@ def ensure_responsive(orig_path: Path) -> dict:
         with Image.open(orig_path) as im:
             w, h = im.size
             meta["w"], meta["h"] = w, h
+            # GIF/WebP/APNG 动图不生成静态 WebP 缩略图，避免放进 srcset 后动图变静图
+            if getattr(im, "is_animated", False) or (im.format or "").upper() == "GIF":
+                return meta
             im.seek(0)
             rgb = im.convert("RGB") if im.mode not in ("RGB", "L") else im
             for width, key in ((480, "w480"), (960, "w960")):
@@ -284,6 +296,9 @@ def format_post_time(dt: str) -> tuple[str, str, str]:
         return "", "", ""
     try:
         parsed = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+        # 无时区字符串统一按 UTC 处理，避免 Windows 与 Linux Actions 相差 8 小时
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
         local = parsed.astimezone(timezone(offset=timedelta(hours=8)))
         weekday = "周" + "一二三四五六日"[local.weekday()]
         return (
@@ -301,6 +316,9 @@ def post_month(dt: str) -> str:
         return "未知日期"
     try:
         parsed = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+        # 无时区字符串统一按 UTC 处理，避免 Windows 与 Linux Actions 相差 8 小时
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
         local = parsed.astimezone(timezone(offset=timedelta(hours=8)))
         return f"{local.year}-{local.month:02d}"
     except ValueError:
@@ -562,7 +580,9 @@ SEARCH_JS = r"""
   // 安全高亮：用 DOM 文本节点 + <mark> 构造，避免 innerHTML 注入；支持多关键词
   function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function appendHighlight(parent, text, terms) {
-    var re = new RegExp('(' + terms.map(escapeRe).join('|') + ')', 'gi');
+    // 长词优先，避免「中 中国」时把「中国」拆成「中」+「国」
+    var ordered = terms.slice().sort(function (a, b) { return b.length - a.length; });
+    var re = new RegExp('(' + ordered.map(escapeRe).join('|') + ')', 'gi');
     text.split(re).forEach(function (part) {
       if (!part) return;
       if (terms.some(function (t) { return part.toLocaleLowerCase() === t; })) {
@@ -855,6 +875,7 @@ def render_page(
     published: str = "",
     is_post: bool = False,
     last_updated: str = "",
+    noindex: bool = False,
 ) -> str:
     """渲染完整 HTML 页面，含深色模式、OG/JSON-LD、PWA 与可选的纯前端搜索。"""
     esc = lambda s: html.escape(s, quote=True)
@@ -929,6 +950,7 @@ def render_page(
 <meta name="twitter:title" content="{esc(title)}">
 <meta name="twitter:description" content="{esc(desc)}">
 {tw}<link rel="canonical" href="{esc(page_url)}">
+{'<meta name="robots" content="noindex,follow">' if noindex else ''}
 <link rel="alternate" type="application/rss+xml" title="{esc(title)}" href="{esc(site_url)}/rss.xml">
 <link rel="manifest" href="{esc(site_url)}/manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -1136,6 +1158,7 @@ def render_list_page(
     size: int = HOME_PAGE_SIZE,
     start: int = 0,
     last_updated: str = "",
+    noindex: bool = False,
 ) -> str:
     """渲染首页/分页页：正文列表 + 每页条数选择 + 分页导航 + 搜索。"""
     esc = lambda s: html.escape(s, quote=True)
@@ -1180,6 +1203,7 @@ def render_list_page(
         canonical_path=canonical_path,
         stats=f"{total_posts} 篇文章",
         last_updated=last_updated,
+        noindex=noindex,
     )
 
 
@@ -1207,7 +1231,8 @@ def render_archive(data: dict, site_url: str) -> str:
         )
         for p in items:
             date_label, clock, _ = format_post_time(p["datetime"])
-            day = date_label[-5:] if len(date_label) >= 5 else date_label
+            # date_label 形如 "2026-08-19 周三"，只取 MM-DD，避免混入星期
+            day = date_label[5:10] if len(date_label) >= 10 else date_label
             title = esc(post_title(p))
             parts.append(
                 f'<div class="archive-row"><span class="day">{esc(day)} {esc(clock)}</span>'
@@ -1228,17 +1253,32 @@ def feed_content_html(post: dict, site_url: str) -> str:
     return post["content"] + photos
 
 
+def rfc822_date(dt: str) -> str:
+    """RSS 2.0 规范要求 RFC 822 日期，而非 ISO 8601。"""
+    if not dt:
+        return email.utils.formatdate(usegmt=True)
+    try:
+        parsed = datetime.fromisoformat(dt.replace("Z", "+00:00"))
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return email.utils.format_datetime(parsed, usegmt=True)
+    except ValueError:
+        return email.utils.formatdate(usegmt=True)
+
+
 def render_rss(data: dict, site_url: str) -> str:
     esc = lambda s: html.escape(s, quote=True)
     items = []
     for p in data["posts"]:
-        pub = p["datetime"] or datetime.now(timezone.utc).isoformat()
+        pub = rfc822_date(p["datetime"])
         desc = feed_content_html(p, site_url).replace("]]>", "]]]]><![CDATA[>")
+        article_url = f"{site_url}/posts/{p['id']}.html"
         items.append(
             "    <item>\n"
             f"      <title>{esc(post_title(p))}</title>\n"
-            f"      <link>{esc(p['url'])}</link>\n"
-            f"      <guid>{esc(site_url)}/posts/{p['id']}.html</guid>\n"
+            f"      <link>{esc(article_url)}</link>\n"
+            f'      <guid isPermaLink="true">{esc(article_url)}</guid>\n'
+            f"      <comments>{esc(p['url'])}</comments>\n"
             f"      <pubDate>{esc(pub)}</pubDate>\n"
             f"      <description><![CDATA[{desc}]]></description>\n"
             "    </item>"
@@ -1259,7 +1299,8 @@ def render_feed_json(data: dict, site_url: str) -> str:
     items = [
         {
             "id": f"{site_url}/posts/{p['id']}.html",
-            "url": p["url"],
+            "url": f"{site_url}/posts/{p['id']}.html",
+            "external_url": p["url"],
             "title": post_title(p),
             "content_html": feed_content_html(p, site_url),
             "date_published": p["datetime"],
@@ -1281,13 +1322,21 @@ def render_feed_json(data: dict, site_url: str) -> str:
 
 
 def pinyin_text(text: str) -> str:
-    """为搜索索引生成全拼与首字母，支持中文拼音检索。"""
-    if lazy_pinyin is None or not text:
+    """为搜索索引生成逐字/连续全拼与首字母，支持 pingguo、pg 等连续拼音检索。"""
+    if lazy_pinyin is None or not PyStyle or not text:
         return ""
     clean = re.sub(r"[^\u4e00-\u9fffA-Za-z0-9]+", " ", text)
-    full = " ".join(lazy_pinyin(clean, style=PyStyle.NORMAL)) if PyStyle else ""
-    first = " ".join(lazy_pinyin(clean, style=PyStyle.FIRST_LETTER)) if PyStyle else ""
-    return (full + " " + first).strip().lower()
+    chunks = [c for c in clean.split() if c]
+    compact = "".join(chunks)
+    variants = [
+        " ".join(lazy_pinyin(clean, style=PyStyle.NORMAL)),
+        " ".join(lazy_pinyin(clean, style=PyStyle.FIRST_LETTER)),
+        " ".join("".join(lazy_pinyin(c, style=PyStyle.NORMAL)) for c in chunks),
+        " ".join("".join(lazy_pinyin(c, style=PyStyle.FIRST_LETTER)) for c in chunks),
+        "".join(lazy_pinyin(compact, style=PyStyle.NORMAL)),
+        "".join(lazy_pinyin(compact, style=PyStyle.FIRST_LETTER)),
+    ]
+    return " ".join(v for v in dict.fromkeys(variants) if v).lower()
 
 
 def render_sitemap(urls: list[str], updated: str) -> str:
@@ -1441,11 +1490,14 @@ def build_site(
                 page_html = render_list_page(
                     page_posts, page_no, total_pages, len(posts), data, site_url, og_image,
                     size=size, start=start, last_updated=last_updated,
+                    noindex=(size != HOME_PAGE_SIZE),
                 )
                 target = tmp / list_rel_path(page_no, size)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(page_html, encoding="utf-8")
-                sitemap_urls.append(page_url(page_no, site_url, size))
+                # 仅默认 20 条档位进 sitemap，避免 5 套重复分页稀释 SEO
+                if size == HOME_PAGE_SIZE:
+                    sitemap_urls.append(page_url(page_no, site_url, size))
 
         # 归档页：全量按月分组 + 搜索框
         (tmp / "archive" / "index.html").write_text(
@@ -1507,6 +1559,9 @@ def build_site(
                 f'<button id="share-btn" class="share-btn" type="button" aria-label="分享这篇文章">分享本文</button>'
                 f'</div>{pager}'
             )
+            article_og = p["photos"][0] if p["photos"] else og_image
+            if article_og.startswith("/"):
+                article_og = site_url + article_og
             (tmp / "posts" / f"{p['id']}.html").write_text(
                 render_page(
                     f"{post_title(p)} | {data['title']}",
@@ -1515,7 +1570,7 @@ def build_site(
                     site_url,
                     data["channel"],
                     active="",
-                    og_image=p["photos"][0] if p["photos"] else og_image,
+                    og_image=article_og,
                     body_attrs=f'data-site-url="{esc(site_url)}"',
                     canonical_path=f"/posts/{p['id']}.html",
                     published=p["datetime"],
