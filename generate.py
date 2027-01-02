@@ -2283,6 +2283,18 @@ def _count_cdn_refs(out_dir: Path) -> int:
     return total
 
 
+def _merge_post(merged: dict, post: dict) -> None:
+    """合并单条消息到快照：内容未变时保留旧记录。
+
+    Telegram 每次抓取都会轮换图片签名 URL，若直接覆盖会让 posts.json 无故变化并产生空提交；
+    内容（时间/文本/正文/图片数量）一致时沿用旧记录，缓存保持逐字节稳定。
+    """
+    old = merged.get(post["id"])
+    if old is not None and post_fingerprint(old) == post_fingerprint(post):
+        return
+    merged[post["id"]] = post
+
+
 def quick_check(
     channel: str,
     hosts: list[str],
@@ -2381,7 +2393,7 @@ def collect_data(
     merged = {p["id"]: p for p in cached.get("posts", [])}
     first_ids = {p["id"] for p in first["posts"]}
     for p in first["posts"]:
-        merged[p["id"]] = p
+        _merge_post(merged, p)
 
     cached_ids = {p["id"] for p in cached.get("posts", [])}
     has_new = bool(first_ids - cached_ids)
@@ -2403,7 +2415,7 @@ def collect_data(
                 break
             parsed = parse_channel(raw, channel)
             for p in parsed["posts"]:
-                merged[p["id"]] = p
+                _merge_post(merged, p)
             pages += 1
             before = parsed["next_before"]
             if not before:
