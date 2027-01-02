@@ -6,7 +6,9 @@
   var clearBtn = document.getElementById('search-clear');
   var hideIds = (document.body.getAttribute('data-hide-on-search') || '').split(',').filter(Boolean);
   var indexUrl = document.body.getAttribute('data-index') || 'search-index.json';
-  var data = null, timer = null, loading = false, pendingQ = '';
+  var fromPath = location.pathname;
+  if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive|topics|links)?\/?$/.test(fromPath)) fromPath = '';
+  var data = null, timer = null, loading = false;
   // 安全高亮：用 DOM 文本节点 + <mark> 构造，避免 innerHTML 注入；支持多关键词
   function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function appendHighlight(parent, text, terms) {
@@ -47,7 +49,7 @@
     if (!q) { clearView(); return; }
     if (clearBtn) clearBtn.hidden = false;
     if (data) { render(q); return; }
-    if (loading) { pendingQ = q; return; }
+    if (loading) return; // 加载完成后统一以输入框当前值为准渲染，避免过期结果
     loading = true;
     if (meta) meta.textContent = '正在加载搜索索引…';
     fetch(indexUrl).then(function (r) {
@@ -55,7 +57,10 @@
       return r.json();
     }).then(function (j) {
       data = j.items || []; loading = false;
-      render(pendingQ || q); pendingQ = '';
+      // 以输入框当前值为准：加载期间清空输入时不再渲染过期结果
+      var cur = input.value.trim().toLocaleLowerCase();
+      if (!cur) { clearView(); return; }
+      render(cur);
     }).catch(function () {
       loading = false;
       if (meta) meta.textContent = '搜索索引加载失败，请刷新重试';
@@ -77,7 +82,8 @@
     }
     hits.slice(0, 100).forEach(function (p) {
       var a = document.createElement('a');
-      a.className = 'hit'; a.href = p.href;
+      a.className = 'hit';
+      a.href = p.href + (fromPath ? '?from=' + encodeURIComponent(fromPath) : '');
       var t = document.createElement('span'); t.className = 'hit-title';
       appendHighlight(t, p.title || ('#' + p.id), terms);
       var m = document.createElement('span'); m.className = 'hit-meta';

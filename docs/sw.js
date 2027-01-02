@@ -1,4 +1,4 @@
-const CACHE = 'ixic-static-v4';
+const CACHE = 'ixic-static-v5';
 const PRECACHE = ['/', '/manifest.webmanifest', '/archive/', '/topics/', '/links/'];
 const MAX_ENTRIES = 200;
 // 限制缓存条目数，避免长期浏览撑爆浏览器 Storage
@@ -27,6 +27,8 @@ self.addEventListener('fetch', function (e) {
   var url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
   var isMedia = url.pathname.indexOf('/media/') === 0 || /\.(webp|png|jpe?g|gif)$/.test(url.pathname);
+  // 带 ?v=内容哈希 的静态资源内容不可变，缓存优先，重复访问零网络等待
+  var isAsset = url.pathname.indexOf('/assets/') === 0;
   var put = function (res) {
     if (res.ok) {
       var copy = res.clone();
@@ -36,8 +38,8 @@ self.addEventListener('fetch', function (e) {
     }
     return res;
   };
-  if (isMedia) {
-    // 图片：缓存优先，本地化资源不变且省流量
+  if (isMedia || isAsset) {
+    // 图片与版本化资源：缓存优先，本地化资源不变且省流量
     e.respondWith(caches.match(e.request).then(function (hit) {
       return hit || fetch(e.request).then(put);
     }));

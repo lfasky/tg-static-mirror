@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0"><channel>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>
   <title>IXIC</title>
   <description>IXIC</description>
   <link>https://tg.ixic.eu.org/</link>
+  <atom:link href="https://tg.ixic.eu.org/rss.xml" rel="self" type="application/rss+xml"/>
   <language>zh-cn</language>
     <item>
       <title>苹果快捷指令 网站合集 几乎想要的都能找到~~ https://www.rcuts.com https://www.kejicut.com https://jiejingku.net/ https://sspai.com/page/play</title>

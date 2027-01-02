@@ -32,8 +32,23 @@
     });
   }
 
-  // 3. 多图灯箱：按 post 分组，支持左右切换 / 键盘 / 点击背景关闭
+  // 3. 多图灯箱：按 post 分组，支持左右切换 / 键盘 / 点击背景关闭；不支持 Popover API 的旧浏览器走 .open 类降级
   var activePopover = null, activeBtns = [], activeIdx = 0;
+  function canPopover(el) { return !!el && typeof el.showPopover === 'function'; }
+  function isOpen(el) {
+    if (!el) return false;
+    if (typeof el.matches === 'function') {
+      try { if (el.matches(':popover-open')) return true; } catch (err) {}
+    }
+    return el.classList.contains('open');
+  }
+  function closeBox(el) {
+    if (!el) return;
+    if (canPopover(el)) { try { el.hidePopover(); } catch (err) {} }
+    el.classList.remove('open');
+    var img = el.querySelector('.lb-img');
+    if (img) img.style.transform = '';
+  }
   function showAt(idx) {
     if (!activePopover || !activeBtns.length) return;
     activeIdx = (idx + activeBtns.length) % activeBtns.length;
@@ -51,11 +66,13 @@
   }
   document.addEventListener('click', function (e) {
     var trigger = e.target.closest('.photo-btn[data-lb]');
-    if (trigger && activePopover !== document.getElementById(trigger.getAttribute('data-lb'))) {
+    if (trigger) {
       var id = trigger.getAttribute('data-lb');
-      activePopover = document.getElementById(id);
+      var box = document.getElementById(id);
+      activePopover = box;
       activeBtns = Array.prototype.slice.call(document.querySelectorAll('.photo-btn[data-lb="' + id + '"]'));
       showAt(activeBtns.indexOf(trigger));
+      if (!canPopover(box)) box.classList.add('open');
       return;
     }
     var nav = e.target.closest('.lb-nav');
@@ -64,20 +81,25 @@
       showAt(activeIdx + (nav.classList.contains('lb-next') ? 1 : -1));
       return;
     }
+    if (e.target.closest('.lb-close') && !canPopover(activePopover)) {
+      closeBox(activePopover);
+      return;
+    }
     // 点击图片外的空白区域关闭灯箱
     if (e.target.classList && e.target.classList.contains('lightbox') && activePopover) {
-      activePopover.hidePopover();
+      closeBox(activePopover);
     }
   });
   document.addEventListener('keydown', function (e) {
-    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (!isOpen(activePopover)) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); showAt(activeIdx - 1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); showAt(activeIdx + 1); }
+    else if (e.key === 'Escape' && !canPopover(activePopover)) closeBox(activePopover);
   });
   // 触屏手势：左右滑动切图，双指缩放
   var touchStart = null, pinchStart = 0;
   document.addEventListener('touchstart', function (e) {
-    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (!isOpen(activePopover)) return;
     if (e.touches.length === 2) {
       var dx = e.touches[0].clientX - e.touches[1].clientX;
       var dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -89,7 +111,7 @@
     }
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
-    if (!activePopover || !activePopover.matches(':popover-open') || e.touches.length !== 2 || !pinchStart) return;
+    if (!isOpen(activePopover) || e.touches.length !== 2 || !pinchStart) return;
     var dx = e.touches[0].clientX - e.touches[1].clientX;
     var dy = e.touches[0].clientY - e.touches[1].clientY;
     var scale = Math.min(3, Math.max(1, Math.sqrt(dx * dx + dy * dy) / pinchStart));
@@ -97,7 +119,7 @@
     if (img) img.style.transform = 'scale(' + scale.toFixed(2) + ')';
   }, { passive: true });
   document.addEventListener('touchend', function (e) {
-    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (!isOpen(activePopover)) return;
     if (e.touches.length === 0) {
       var img = activePopover.querySelector('.lb-img');
       if (img) img.style.transform = '';
@@ -143,7 +165,7 @@
   document.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var tag = (document.activeElement && document.activeElement.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('[popover]:popover-open')) return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || isOpen(activePopover)) return;
     var key = e.key.toLowerCase();
     var base = document.body.getAttribute('data-site-url') || '';
     if (key === 'g') { window.location.href = base + '/'; return; }
