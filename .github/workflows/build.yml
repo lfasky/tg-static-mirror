@@ -22,6 +22,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -95,16 +96,17 @@ jobs:
                   print('[pages] triggered rebuild for', expected[:8])
               except urllib.error.HTTPError as e:
                   print('[pages] cannot trigger rebuild:', e.code)
+          # 必须同时确认「状态完成」且「构建的是本次提交」，避免旧提交的 built 被误判成功
           for attempt in range(3):
-              for _ in range(12):
+              for _ in range(9):
                   b = latest()
-                  if b.get('status') in ('built', 'errored'):
+                  if b.get('status') in ('built', 'errored') and b.get('commit') == expected:
                       break
                   time.sleep(10)
-              if b.get('status') == 'built':
-                  print('[pages] OK')
+              if b.get('status') == 'built' and b.get('commit') == expected:
+                  print('[pages] OK', b.get('commit', '')[:8])
                   break
-              print('[pages] retry', attempt + 1, b.get('error'))
+              print('[pages] retry', attempt + 1, b.get('status'), b.get('commit', '')[:8], b.get('error'))
               try:
                   req('/pages/builds', 'POST', {})
               except urllib.error.HTTPError as e:

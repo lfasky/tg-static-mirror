@@ -186,6 +186,7 @@ MEDIA_EXT = {
     "image/avif": ".avif",
 }
 MAX_MEDIA_BYTES = 20 * 1024 * 1024
+MEDIA_FETCH_BUDGET = 60.0  # 单张图片本地化总时间预算（秒），避免坏图拖慢整次构建
 
 
 def media_key(url: str) -> str:
@@ -291,14 +292,22 @@ def _fetch_one_media(
             part.unlink()
         except OSError:
             pass
-    for existing in sorted(media_dir.glob(key + ".*")):
+    # 缓存命中优先选 WebP 主图（排序确定），跳过 .part 与空文件
+    for existing in sorted(
+        media_dir.glob(key + ".*"),
+        key=lambda p: (0 if p.suffix.lower() == ".webp" else 1, p.name),
+    ):
         if existing.suffix == ".part" or existing.stat().st_size == 0:
             continue
         return f"/media/{existing.name}", ""
     errors: list[str] = []
-    per_try = max(6, min(timeout, 12))
+    per_try = max(5, min(timeout, 10))
+    # 单张图片总时间预算：CDN 整体超时时避免单个坏图把整次构建拖到超时
+    deadline = time.monotonic() + MEDIA_FETCH_BUDGET
 
     def attempt(candidate: str, label: str) -> str:
+        if time.monotonic() >= deadline:
+            return ""
         try:
             data, ext = _download_bytes(candidate, per_try)
             target = media_dir / (key + ext)
@@ -312,16 +321,20 @@ def _fetch_one_media(
 
     # 1) 原始地址 + cdn1..5 轮换；每个重试一次，抵御瞬时 404 / 节点未同步
     for candidate in _media_candidates(url):
+        if time.monotonic() >= deadline:
+            break
         label = candidate.split("/")[2]
         for round_no in (1, 2):
             local = attempt(candidate, f"{label}#{round_no}")
             if local:
                 return local, ""
-            if round_no == 1:
+            if round_no == 1 and time.monotonic() < deadline:
                 time.sleep(0.8)
     # 2) 重新解析 embed 页拿新签名 URL，再做节点轮换
-    embed = _embed_media_urls(channel, post_id, per_try)
+    embed = _embed_media_urls(channel, post_id, per_try) if time.monotonic() < deadline else []
     for idx, alt in enumerate(embed):
+        if time.monotonic() >= deadline:
+            break
         local = attempt(alt, f"embed{idx}")
         if local:
             return local, ""
@@ -334,10 +347,14 @@ def _fetch_one_media(
                 return local, ""
     # 3) 公共图片代理兜底
     for target in [url] + embed:
+        if time.monotonic() >= deadline:
+            break
         for prox in _proxy_urls(target):
             local = attempt(prox, "proxy")
             if local:
                 return local, ""
+    if time.monotonic() >= deadline:
+        errors.append("time budget exceeded")
     return "", "; ".join(errors[:10])
 
 
@@ -574,6 +591,9 @@ h1 a:hover { text-decoration:none; }
   color:var(--fg); background:var(--fill); border:1px solid transparent;
   border-radius:12px; outline:none; transition:background .16s,border-color .16s,box-shadow .16s; }
 .search-input::placeholder { color:var(--fg-tertiary); }
+/* 隐藏 WebKit 原生清除按钮，避免与自定义 ✕ 重复 */
+.search-input::-webkit-search-cancel-button,
+.search-input::-webkit-search-decoration { -webkit-appearance:none; appearance:none; }
 .search-input:focus { background:var(--bg); border-color:var(--accent);
   box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 22%, transparent); }
 .search-kbd { position:absolute; right:13px; font-size:11px; color:var(--fg-tertiary);
@@ -625,11 +645,11 @@ mark { background:var(--mark); color:inherit; border-radius:3px; padding:0 2px; 
 .kbd-active { box-shadow:0 0 0 2px var(--accent); border-radius:12px; }
 
 /* 灯箱：全屏深色磨砂 + 44px 控制按钮（HIG 最小点击目标） */
-.lightbox { position:fixed; inset:0; padding:0; border:0; background:transparent;
+.lightbox { position:fixed; inset:0; padding:0; border:0; background:transparent; z-index:1000;
   width:100vw; height:100vh; max-width:100vw; max-height:100vh; margin:0; overflow:hidden;
   display:flex; align-items:center; justify-content:center; }
 .lightbox[popover] { display:none; }
-.lightbox[popover]:popover-open { display:flex; }
+.lightbox[popover]:popover-open, .lightbox.open { display:flex; }
 .lightbox::backdrop { background:rgba(0,0,0,.9); backdrop-filter:blur(20px); -webkit-backdrop-filter:blur(20px); }
 .lb-img { display:block; max-width:92vw; max-height:86vh; width:auto; height:auto; object-fit:contain; }
 .lb-close, .lb-nav { position:fixed; border:0; border-radius:50%; background:rgba(255,255,255,.14);
@@ -773,7 +793,9 @@ SEARCH_JS = r"""
   var clearBtn = document.getElementById('search-clear');
   var hideIds = (document.body.getAttribute('data-hide-on-search') || '').split(',').filter(Boolean);
   var indexUrl = document.body.getAttribute('data-index') || 'search-index.json';
-  var data = null, timer = null, loading = false, pendingQ = '';
+  var fromPath = location.pathname;
+  if (!/^\/(page\/\d+|per\/\d+(\/\d+)?|all|archive|topics|links)?\/?$/.test(fromPath)) fromPath = '';
+  var data = null, timer = null, loading = false;
   // 安全高亮：用 DOM 文本节点 + <mark> 构造，避免 innerHTML 注入；支持多关键词
   function escapeRe(s) { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
   function appendHighlight(parent, text, terms) {
@@ -814,7 +836,7 @@ SEARCH_JS = r"""
     if (!q) { clearView(); return; }
     if (clearBtn) clearBtn.hidden = false;
     if (data) { render(q); return; }
-    if (loading) { pendingQ = q; return; }
+    if (loading) return; // 加载完成后统一以输入框当前值为准渲染，避免过期结果
     loading = true;
     if (meta) meta.textContent = '正在加载搜索索引…';
     fetch(indexUrl).then(function (r) {
@@ -822,7 +844,10 @@ SEARCH_JS = r"""
       return r.json();
     }).then(function (j) {
       data = j.items || []; loading = false;
-      render(pendingQ || q); pendingQ = '';
+      // 以输入框当前值为准：加载期间清空输入时不再渲染过期结果
+      var cur = input.value.trim().toLocaleLowerCase();
+      if (!cur) { clearView(); return; }
+      render(cur);
     }).catch(function () {
       loading = false;
       if (meta) meta.textContent = '搜索索引加载失败，请刷新重试';
@@ -844,7 +869,8 @@ SEARCH_JS = r"""
     }
     hits.slice(0, 100).forEach(function (p) {
       var a = document.createElement('a');
-      a.className = 'hit'; a.href = p.href;
+      a.className = 'hit';
+      a.href = p.href + (fromPath ? '?from=' + encodeURIComponent(fromPath) : '');
       var t = document.createElement('span'); t.className = 'hit-title';
       appendHighlight(t, p.title || ('#' + p.id), terms);
       var m = document.createElement('span'); m.className = 'hit-meta';
@@ -909,8 +935,23 @@ UI_JS = r"""
     });
   }
 
-  // 3. 多图灯箱：按 post 分组，支持左右切换 / 键盘 / 点击背景关闭
+  // 3. 多图灯箱：按 post 分组，支持左右切换 / 键盘 / 点击背景关闭；不支持 Popover API 的旧浏览器走 .open 类降级
   var activePopover = null, activeBtns = [], activeIdx = 0;
+  function canPopover(el) { return !!el && typeof el.showPopover === 'function'; }
+  function isOpen(el) {
+    if (!el) return false;
+    if (typeof el.matches === 'function') {
+      try { if (el.matches(':popover-open')) return true; } catch (err) {}
+    }
+    return el.classList.contains('open');
+  }
+  function closeBox(el) {
+    if (!el) return;
+    if (canPopover(el)) { try { el.hidePopover(); } catch (err) {} }
+    el.classList.remove('open');
+    var img = el.querySelector('.lb-img');
+    if (img) img.style.transform = '';
+  }
   function showAt(idx) {
     if (!activePopover || !activeBtns.length) return;
     activeIdx = (idx + activeBtns.length) % activeBtns.length;
@@ -928,11 +969,13 @@ UI_JS = r"""
   }
   document.addEventListener('click', function (e) {
     var trigger = e.target.closest('.photo-btn[data-lb]');
-    if (trigger && activePopover !== document.getElementById(trigger.getAttribute('data-lb'))) {
+    if (trigger) {
       var id = trigger.getAttribute('data-lb');
-      activePopover = document.getElementById(id);
+      var box = document.getElementById(id);
+      activePopover = box;
       activeBtns = Array.prototype.slice.call(document.querySelectorAll('.photo-btn[data-lb="' + id + '"]'));
       showAt(activeBtns.indexOf(trigger));
+      if (!canPopover(box)) box.classList.add('open');
       return;
     }
     var nav = e.target.closest('.lb-nav');
@@ -941,20 +984,25 @@ UI_JS = r"""
       showAt(activeIdx + (nav.classList.contains('lb-next') ? 1 : -1));
       return;
     }
+    if (e.target.closest('.lb-close') && !canPopover(activePopover)) {
+      closeBox(activePopover);
+      return;
+    }
     // 点击图片外的空白区域关闭灯箱
     if (e.target.classList && e.target.classList.contains('lightbox') && activePopover) {
-      activePopover.hidePopover();
+      closeBox(activePopover);
     }
   });
   document.addEventListener('keydown', function (e) {
-    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (!isOpen(activePopover)) return;
     if (e.key === 'ArrowLeft') { e.preventDefault(); showAt(activeIdx - 1); }
     else if (e.key === 'ArrowRight') { e.preventDefault(); showAt(activeIdx + 1); }
+    else if (e.key === 'Escape' && !canPopover(activePopover)) closeBox(activePopover);
   });
   // 触屏手势：左右滑动切图，双指缩放
   var touchStart = null, pinchStart = 0;
   document.addEventListener('touchstart', function (e) {
-    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (!isOpen(activePopover)) return;
     if (e.touches.length === 2) {
       var dx = e.touches[0].clientX - e.touches[1].clientX;
       var dy = e.touches[0].clientY - e.touches[1].clientY;
@@ -966,7 +1014,7 @@ UI_JS = r"""
     }
   }, { passive: true });
   document.addEventListener('touchmove', function (e) {
-    if (!activePopover || !activePopover.matches(':popover-open') || e.touches.length !== 2 || !pinchStart) return;
+    if (!isOpen(activePopover) || e.touches.length !== 2 || !pinchStart) return;
     var dx = e.touches[0].clientX - e.touches[1].clientX;
     var dy = e.touches[0].clientY - e.touches[1].clientY;
     var scale = Math.min(3, Math.max(1, Math.sqrt(dx * dx + dy * dy) / pinchStart));
@@ -974,7 +1022,7 @@ UI_JS = r"""
     if (img) img.style.transform = 'scale(' + scale.toFixed(2) + ')';
   }, { passive: true });
   document.addEventListener('touchend', function (e) {
-    if (!activePopover || !activePopover.matches(':popover-open')) return;
+    if (!isOpen(activePopover)) return;
     if (e.touches.length === 0) {
       var img = activePopover.querySelector('.lb-img');
       if (img) img.style.transform = '';
@@ -1020,7 +1068,7 @@ UI_JS = r"""
   document.addEventListener('keydown', function (e) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     var tag = (document.activeElement && document.activeElement.tagName) || '';
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || document.querySelector('[popover]:popover-open')) return;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || isOpen(activePopover)) return;
     var key = e.key.toLowerCase();
     var base = document.body.getAttribute('data-site-url') || '';
     if (key === 'g') { window.location.href = base + '/'; return; }
@@ -1126,7 +1174,7 @@ def render_page(
     if is_post:
         structured.append({
             "@context": "https://schema.org", "@type": "BlogPosting",
-            "headline": title, "datePublished": published, "dateModified": published,
+            "headline": title, "description": desc, "datePublished": published, "dateModified": published,
             "mainEntityOfPage": {"@type": "WebPage", "@id": page_url},
             "author": {"@type": "Organization", "name": channel},
             "publisher": {"@type": "Organization", "name": channel},
@@ -1167,8 +1215,9 @@ def render_page(
     nav_parts = []
     for key, label, url in nav_items:
         cls = ' class="active"' if key == active else ""
+        cur = ' aria-current="page"' if key == active else ""
         ext = ' target="_blank" rel="noopener"' if key == "tg" else ""
-        nav_parts.append(f'<a href="{esc(url)}"{cls}{ext}>{label}</a>')
+        nav_parts.append(f'<a href="{esc(url)}"{cls}{cur}{ext}>{label}</a>')
     nav = "".join(nav_parts)
     return f"""<!DOCTYPE html>
 <html lang="zh-cn">
@@ -1181,6 +1230,8 @@ def render_page(
 <title>{esc(title)}</title>
 <meta name="description" content="{esc(desc)}">
 <meta property="og:type" content="{'article' if is_post else 'website'}">
+<meta property="og:site_name" content="{esc(channel)}">
+<meta property="og:locale" content="zh_CN">
 <meta property="og:title" content="{esc(title)}">
 <meta property="og:description" content="{esc(desc)}">
 <meta property="og:url" content="{esc(page_url)}">
@@ -1190,6 +1241,7 @@ def render_page(
 {tw}<link rel="canonical" href="{esc(page_url)}">
 {'<meta name="robots" content="noindex,follow">' if noindex else ''}
 <link rel="alternate" type="application/rss+xml" title="{esc(title)}" href="{esc(site_url)}/rss.xml">
+<link rel="alternate" type="application/feed+json" title="{esc(channel)} JSON Feed" href="{esc(site_url)}/feed.json">
 <link rel="manifest" href="{esc(site_url)}/manifest.webmanifest">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -1767,10 +1819,11 @@ def render_rss(data: dict, site_url: str) -> str:
         )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
-        '<rss version="2.0"><channel>\n'
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel>\n'
         f"  <title>{esc(data['title'])}</title>\n"
         f"  <description>{esc(data['description'] or data['title'])}</description>\n"
         f"  <link>{esc(site_url)}/</link>\n"
+        f'  <atom:link href="{esc(site_url)}/rss.xml" rel="self" type="application/rss+xml"/>\n'
         "  <language>zh-cn</language>\n"
         + "\n".join(items)
         + "\n</channel></rss>\n"
@@ -1832,7 +1885,7 @@ def render_sitemap(urls: list[str], updated: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-SW_JS = r"""const CACHE = 'ixic-static-v4';
+SW_JS = r"""const CACHE = 'ixic-static-v5';
 const PRECACHE = ['/', '/manifest.webmanifest', '/archive/', '/topics/', '/links/'];
 const MAX_ENTRIES = 200;
 // 限制缓存条目数，避免长期浏览撑爆浏览器 Storage
@@ -1861,6 +1914,8 @@ self.addEventListener('fetch', function (e) {
   var url = new URL(e.request.url);
   if (url.origin !== self.location.origin) return;
   var isMedia = url.pathname.indexOf('/media/') === 0 || /\.(webp|png|jpe?g|gif)$/.test(url.pathname);
+  // 带 ?v=内容哈希 的静态资源内容不可变，缓存优先，重复访问零网络等待
+  var isAsset = url.pathname.indexOf('/assets/') === 0;
   var put = function (res) {
     if (res.ok) {
       var copy = res.clone();
@@ -1870,8 +1925,8 @@ self.addEventListener('fetch', function (e) {
     }
     return res;
   };
-  if (isMedia) {
-    // 图片：缓存优先，本地化资源不变且省流量
+  if (isMedia || isAsset) {
+    // 图片与版本化资源：缓存优先，本地化资源不变且省流量
     e.respondWith(caches.match(e.request).then(function (hit) {
       return hit || fetch(e.request).then(put);
     }));
@@ -2131,10 +2186,14 @@ def build_site(
             article_og = p["photos"][0] if p["photos"] else og_image
             if article_og.startswith("/"):
                 article_og = site_url + article_og
+            # 独立文章页用正文摘要做 description / og:description，分享与收录更精确
+            post_desc = re.sub(r"\s+", " ", p.get("text", "")).strip()
+            if len(post_desc) > 110:
+                post_desc = post_desc[:108] + "…"
             (tmp / "posts" / f"{p['id']}.html").write_text(
                 render_page(
                     f"{post_title(p)} | {data['title']}",
-                    data["description"],
+                    post_desc or data["description"],
                     body,
                     site_url,
                     data["channel"],
@@ -2208,6 +2267,22 @@ def post_fingerprint(post: dict) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _count_cdn_refs(out_dir: Path) -> int:
+    """统计已构建 HTML 里残留的 Telegram CDN 图片引用数。
+
+    正常构建后应为 0；大于 0 说明上次有图片本地化失败，需要重建重试，避免破图长期残留。
+    """
+    total = 0
+    for f in out_dir.rglob("*.html"):
+        try:
+            data = f.read_bytes()
+        except OSError:
+            continue
+        if b"telesco.pe" in data:
+            total += data.count(b"telesco.pe")
+    return total
+
+
 def quick_check(
     channel: str,
     hosts: list[str],
@@ -2235,7 +2310,12 @@ def quick_check(
     if not cached.get("scan_complete") or not cached.get("posts"):
         print("[check] incomplete snapshot, rebuild", flush=True)
         return True
-    first_html, _ = fetch_source(channel, hosts, timeout)
+    try:
+        first_html, _ = fetch_source(channel, hosts, timeout)
+    except RuntimeError as exc:
+        # 首页抓取失败（限流 / 网络抖动）不应让整个工作流失败，跳过本轮等下一个周期
+        print(f"[check] 首页抓取失败，跳过本轮构建: {exc}", file=sys.stderr, flush=True)
+        return False
     first = parse_channel(first_html, channel)
     if not first["posts"]:
         print("[check] empty first page, rebuild", flush=True)
@@ -2250,6 +2330,10 @@ def quick_check(
     desc_changed = (first["description"] or "") != (cached.get("description") or "")
     if changed or title_changed or desc_changed:
         print(f"[check] changes detected (posts={changed}, title={title_changed}, desc={desc_changed}), rebuild", flush=True)
+        return True
+    cdn_refs = _count_cdn_refs(out_dir)
+    if cdn_refs:
+        print(f"[check] built HTML still references external CDN x{cdn_refs}, rebuild to retry localization", flush=True)
         return True
     print(f"[check] no changes in latest {len(first['posts'])} posts, skip build", flush=True)
     return False
@@ -2345,7 +2429,7 @@ def main() -> int:
     ap.add_argument("--source", default="", help="本地 HTML 文件路径（离线自测用，第一页）")
     ap.add_argument("--pages", nargs="*", default=[], help="离线自测的后续分页 HTML 文件")
     ap.add_argument("--cache", default=os.environ.get("CACHE_DIR", "cache"),
-                    help="缓存目录，保存 posts.json 与 last_good.html")
+                    help="缓存目录，保存 posts.json 全量快照与附件诊断")
     ap.add_argument("--timeout", type=int, default=20)
     ap.add_argument("--max-pages", type=int, default=25, help="全量翻抓最大页数（每页约 20 条）")
     ap.add_argument("--no-media", action="store_true", help="跳过图片本地化，保留 Telegram CDN 链接")
