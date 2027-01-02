@@ -28,6 +28,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -204,10 +205,87 @@ def _media_candidates(url: str) -> list[str]:
     return out
 
 
-def _fetch_one_media(url: str, media_dir: Path, timeout: int) -> tuple[str, str]:
-    """下载单张 Telegram CDN 图片；已缓存则直接复用，失败返回空字符串。"""
-    key = media_key(url)
-    # 清理上次中断留下的 .part，避免被下面的缓存命中误判为有效图片
+MEDIA_HEADERS = {
+    "User-Agent": USER_AGENT,
+    "Referer": "https://t.me/",
+    "Origin": "https://t.me",
+    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+}
+
+
+def stable_media_key(post_id: str, idx: int) -> str:
+    """稳定媒体文件名：按 (消息ID, 图片序号)，Telegram 轮换签名 URL 也不影响缓存复用。"""
+    return f"p{post_id}-{idx}"
+
+
+def _sniff_image_ext(data: bytes) -> str:
+    """按魔数识别图片格式，部分 CDN 返回 application/octet-stream 也能落盘。"""
+    if data[:3] == b"\xff\xd8\xff":
+        return ".jpg"
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        return ".png"
+    if data[:6] in (b"GIF87a", b"GIF89a"):
+        return ".gif"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return ".webp"
+    if data[4:12] in (b"ftypavif", b"ftypavis"):
+        return ".avif"
+    return ""
+
+
+def _download_bytes(candidate: str, timeout: int) -> tuple[bytes, str]:
+    """下载单个图片候选地址，校验内容确为图片并返回 (bytes, 扩展名)。"""
+    req = urllib.request.Request(candidate, headers=MEDIA_HEADERS)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        ctype = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        data = resp.read(MAX_MEDIA_BYTES + 1)
+    if not data:
+        raise RuntimeError("响应为空")
+    if len(data) > MAX_MEDIA_BYTES:
+        raise RuntimeError(f"超过大小上限 {len(data)} bytes")
+    ext = _sniff_image_ext(data) or MEDIA_EXT.get(ctype, "")
+    if not ext:
+        raise RuntimeError(f"非图片响应 Content-Type={ctype or '空'}")
+    return data, ext
+
+
+def _proxy_urls(url: str) -> list[str]:
+    """公共图片代理兜底：CI 出口被 Telegram CDN 拒绝（403/404/超时）时换网络抓取。"""
+    no_scheme = urllib.parse.quote(url.split("://", 1)[-1], safe="")
+    full = urllib.parse.quote(url, safe="")
+    return [
+        f"https://images.weserv.nl/?url={no_scheme}",
+        f"https://api.allorigins.win/raw?url={full}",
+        f"https://api.codetabs.com/v1/proxy?quest={full}",
+    ]
+
+
+def _embed_media_urls(channel: str, post_id: str, timeout: int) -> list[str]:
+    """从单条消息的 embed 页重新解析图片 URL（Telegram 每次加载会轮换签名路径）。"""
+    if not channel or not post_id:
+        return []
+    try:
+        req = urllib.request.Request(
+            f"https://t.me/{channel}/{post_id}?embed=1&mode=tme",
+            headers={"User-Agent": USER_AGENT, "Accept-Language": "zh-CN,zh;q=0.9"},
+        )
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            doc = resp.read(2 * 1024 * 1024).decode("utf-8", "ignore")
+    except Exception:
+        return []
+    out: list[str] = []
+    for u in re.findall(r"""https://cdn\d+\.telesco\.pe/file/[^\s"')<>]+""", doc):
+        u = u.replace("&amp;", "&")
+        if u not in out:
+            out.append(u)
+    return out
+
+
+def _fetch_one_media(
+    key: str, url: str, media_dir: Path, timeout: int, channel: str = "", post_id: str = ""
+) -> tuple[str, str]:
+    """下载单张图片并写入稳定文件名 key.*；命中缓存直接复用。返回 (local_url, error)。"""
     for part in media_dir.glob(key + ".*.part"):
         try:
             part.unlink()
@@ -216,38 +294,51 @@ def _fetch_one_media(url: str, media_dir: Path, timeout: int) -> tuple[str, str]
     for existing in sorted(media_dir.glob(key + ".*")):
         if existing.suffix == ".part" or existing.stat().st_size == 0:
             continue
-        # 跳过 480/960 缩略图，避免 sorted 时 '-' < '.' 误把缩略图当原图
-        if re.fullmatch(re.escape(key) + r"-(480|960)\.webp", existing.name):
-            continue
-        return url, f"/media/{existing.name}"
-    last_err = "未知错误"
-    for candidate in _media_candidates(url):
+        return f"/media/{existing.name}", ""
+    errors: list[str] = []
+    per_try = max(6, min(timeout, 12))
+
+    def attempt(candidate: str, label: str) -> str:
         try:
-            req = urllib.request.Request(
-                candidate,
-                headers={
-                    "User-Agent": USER_AGENT,
-                    "Referer": "https://t.me/",
-                    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
-                },
-            )
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                ctype = resp.headers.get("Content-Type", "").split(";")[0].strip().lower()
-                ext = MEDIA_EXT.get(ctype)
-                if not ext:
-                    raise RuntimeError(f"非图片响应 Content-Type={ctype or '空'}")
-                data = resp.read(MAX_MEDIA_BYTES + 1)
-            if not data or len(data) > MAX_MEDIA_BYTES:
-                raise RuntimeError(f"图片大小异常: {len(data)} bytes")
+            data, ext = _download_bytes(candidate, per_try)
             target = media_dir / (key + ext)
-            tmp = target.with_suffix(target.suffix + ".part")
+            tmp = target.with_name(target.name + ".part")
             tmp.write_bytes(data)
             tmp.replace(target)
-            return url, f"/media/{target.name}"
+            return f"/media/{target.name}"
         except Exception as exc:
-            last_err = f"{candidate.split('/')[2]}: {exc}"
-    print(f"[warn] 图片本地化失败，保留原始链接 {url[:80]}...: {last_err}", file=sys.stderr)
-    return url, ""
+            errors.append(f"{label}:{str(exc)[:60]}")
+            return ""
+
+    # 1) 原始地址 + cdn1..5 轮换；每个重试一次，抵御瞬时 404 / 节点未同步
+    for candidate in _media_candidates(url):
+        label = candidate.split("/")[2]
+        for round_no in (1, 2):
+            local = attempt(candidate, f"{label}#{round_no}")
+            if local:
+                return local, ""
+            if round_no == 1:
+                time.sleep(0.8)
+    # 2) 重新解析 embed 页拿新签名 URL，再做节点轮换
+    embed = _embed_media_urls(channel, post_id, per_try)
+    for idx, alt in enumerate(embed):
+        local = attempt(alt, f"embed{idx}")
+        if local:
+            return local, ""
+        for host in ("cdn1", "cdn2", "cdn3", "cdn4", "cdn5"):
+            variant = re.sub(r"https://cdn\d+\.telesco\.pe", f"https://{host}.telesco.pe", alt)
+            if variant == alt:
+                continue
+            local = attempt(variant, f"embed{idx}-{host}")
+            if local:
+                return local, ""
+    # 3) 公共图片代理兜底
+    for target in [url] + embed:
+        for prox in _proxy_urls(target):
+            local = attempt(prox, "proxy")
+            if local:
+                return local, ""
+    return "", "; ".join(errors[:10])
 
 
 def ensure_responsive(orig_path: Path) -> dict:
@@ -297,20 +388,79 @@ def ensure_responsive(orig_path: Path) -> dict:
     return meta
 
 
-def download_media(urls: list[str], media_dir: Path, timeout: int = 25) -> dict[str, dict]:
-    """并发下载图片并生成本地响应式版本，返回 {原始URL: 媒体元数据}。"""
-    unique = sorted(set(u for u in urls if u.startswith(("http://", "https://"))))
-    if not unique:
+def migrate_legacy_media(out_dir: Path, media_dir: Path, posts: list[dict]) -> int:
+    """把旧版按 URL 哈希命名的媒体复制为稳定文件名 p<id>-<idx>.*，避免重建时丢图。"""
+    if not media_dir.is_dir() or not out_dir.is_dir():
+        return 0
+    copied = 0
+    for p in posts:
+        html_path = out_dir / "posts" / f"{p['id']}.html"
+        if not html_path.is_file():
+            continue
+        try:
+            txt = html_path.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        found = re.findall(r'data-full="(/media/[^"]+)"', txt)
+        for idx, orig in enumerate(found):
+            src = media_dir / orig.rsplit("/", 1)[-1]
+            if not src.is_file():
+                continue
+            stem, suffix = src.stem, src.suffix
+            base = stable_media_key(p["id"], idx)
+            if stem == base:
+                continue
+            dst = media_dir / (base + suffix)
+            if not dst.exists():
+                try:
+                    shutil.copy2(src, dst)
+                    copied += 1
+                except OSError:
+                    pass
+            for width in (480, 960):
+                thumb = media_dir / f"{stem}-{width}.webp"
+                tdst = media_dir / f"{base}-{width}.webp"
+                if thumb.is_file() and not tdst.exists():
+                    try:
+                        shutil.copy2(thumb, tdst)
+                    except OSError:
+                        pass
+    return copied
+
+
+def download_media(
+    items: list[tuple[str, str]], media_dir: Path, timeout: int = 25, channel: str = ""
+) -> dict[str, dict]:
+    """并发本地化图片。items 为 [(稳定key, url)]，返回 {稳定key: 媒体元数据}。"""
+    pairs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for key, url in items:
+        if not key or key in seen or not url.startswith(("http://", "https://")):
+            continue
+        seen.add(key)
+        pairs.append((key, url))
+    if not pairs:
         return {}
     media_dir.mkdir(parents=True, exist_ok=True)
+
+    def work(key: str, url: str) -> tuple[str, str, str]:
+        post_id = key[1:].split("-", 1)[0] if key.startswith("p") else ""
+        local, err = _fetch_one_media(key, url, media_dir, timeout, channel, post_id)
+        return key, local, err
+
     mapping: dict[str, dict] = {}
+    failures: list[tuple[str, str]] = []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        futures = [pool.submit(_fetch_one_media, u, media_dir, timeout) for u in unique]
+        futures = [pool.submit(work, k, u) for k, u in pairs]
         for future in as_completed(futures):
-            url, local = future.result()
+            key, local, err = future.result()
             if local:
-                mapping[url] = ensure_responsive(media_dir / local.rsplit("/", 1)[-1])
-    print(f"[info] 图片本地化: {len(mapping)}/{len(unique)} 成功 -> {media_dir}")
+                mapping[key] = ensure_responsive(media_dir / local.rsplit("/", 1)[-1])
+            else:
+                failures.append((key, err))
+    print(f"[info] 图片本地化: {len(mapping)}/{len(pairs)} 成功 ({len(failures)} 失败) -> {media_dir}", flush=True)
+    for key, err in sorted(failures)[:10]:
+        print(f"[warn] 图片 {key} 本地化失败，保留原始链接: {err}", flush=True)
     return mapping
 
 
@@ -1109,11 +1259,11 @@ def img_attrs(meta: dict, alt: str, loading: str) -> str:
         parts.append(f'{esc(orig)} {w}w')
     srcset = (f' srcset="{", ".join(parts)}" sizes="(max-width: 680px) 100vw, 680px"'
               if len(parts) >= 2 else "")
-    return f'src="{esc(orig)}" alt="{esc(alt)}" {loading}{dims}{srcset}'
+    return f'src="{esc(orig)}" alt="{esc(alt)}" {loading} decoding="async"{dims}{srcset}'
 
 
-def render_photos(post: dict) -> str:
-    """渲染图片：首图 eager + 高优先级；同一条消息共用一个 popover 灯箱，支持左右切换与触屏手势。"""
+def render_photos(post: dict, priority: bool = False) -> str:
+    """渲染图片：仅首屏第一张 eager + 高优先级，其余懒加载；灯箱大图按需加载，不在首屏拉全尺寸。"""
     esc = lambda s: html.escape(s, quote=True)
     if not post["photos"]:
         return ""
@@ -1123,26 +1273,28 @@ def render_photos(post: dict) -> str:
     out = []
     for idx, meta in enumerate(metas):
         u = esc(meta.get("orig", ""))
-        loading = 'loading="eager" fetchpriority="high"' if idx == 0 else 'loading="lazy"'
+        eager = priority and idx == 0
+        loading = 'loading="eager" fetchpriority="high"' if eager else 'loading="lazy"'
         out.append(
             f'<button class="photo-btn" type="button" data-lb="{popover_id}" data-full="{u}" '
             f'popovertarget="{popover_id}" popovertargetaction="show" aria-label="点击查看大图">'
             f'<img {img_attrs(meta, post_title(post), loading)}></button>'
         )
+    # 灯箱大图不写 src：避免 display:none 的 <img> 在首屏被浏览器预抓全尺寸原图
     out.append(
         f'<div id="{popover_id}" class="lightbox" popover>'
         f'<button class="lb-close" type="button" popovertarget="{popover_id}" '
         f'popovertargetaction="hide" aria-label="关闭">✕</button>'
         f'<button class="lb-nav lb-prev" type="button" aria-label="上一张">‹</button>'
-        f'<img class="lb-img" src="{esc(metas[0].get("orig", ""))}" alt="{alt}">'
+        f'<img class="lb-img" alt="{alt}">'
         f'<button class="lb-nav lb-next" type="button" aria-label="下一张">›</button>'
         f'<span class="lb-count"></span></div>'
     )
     return "".join(out)
 
 
-def render_post_content(post: dict) -> str:
-    return post["content"] + render_photos(post)
+def render_post_content(post: dict, priority: bool = False) -> str:
+    return post["content"] + render_photos(post, priority)
 
 
 def article_href(post_id: str, site_url: str, from_path: str = "/") -> str:
@@ -1153,7 +1305,7 @@ def article_href(post_id: str, site_url: str, from_path: str = "/") -> str:
     return f"{site_url}/posts/{post_id}.html?from={urllib.parse.quote(safe, safe='/')}"
 
 
-def render_item(post: dict, site_url: str, from_path: str = "/") -> str:
+def render_item(post: dict, site_url: str, from_path: str = "/", priority: bool = False) -> str:
     esc = lambda s: html.escape(s, quote=True)
     date_label, clock, full = format_post_time(post["datetime"])
     time_label = f'{date_label} <span class="t-clock">{clock}</span>' if clock else date_label
@@ -1161,7 +1313,7 @@ def render_item(post: dict, site_url: str, from_path: str = "/") -> str:
         f'<article class="item" id="post-{post["id"]}">'
         f'<div class="time-box"><time datetime="{html.escape(post["datetime"], quote=True)}" '
         f'title="{html.escape(full, quote=True)}">{time_label}</time></div>'
-        f'<div class="text-box content">{render_post_content(post)}'
+        f'<div class="text-box content">{render_post_content(post, priority)}'
         f'<div class="post-nav"><a class="id-chip" href="{esc(article_href(post["id"], site_url, from_path))}">#{post["id"]}</a>'
         f'<a href="{html.escape(post["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文 ↗</a>'
         f'</div></div></article>'
@@ -1255,7 +1407,12 @@ def render_list_page(
     esc = lambda s: html.escape(s, quote=True)
     rel = list_rel_path(page_no, size)
     canonical_path = "/" + rel[:-len("index.html")]
-    items = "\n".join(render_item(p, site_url, canonical_path) for p in posts_page)
+    # 只有页面第一张出现的图片走 eager 高优先级，其余一律 lazy，避免首屏并发拉一堆图
+    priority_idx = next((i for i, p in enumerate(posts_page) if p.get("photos")), -1)
+    items = "\n".join(
+        render_item(p, site_url, canonical_path, priority=(i == priority_idx))
+        for i, p in enumerate(posts_page)
+    )
     if size == 0:
         heading = f"全部 {total_posts} 篇文章"
     elif page_no == 1:
@@ -1796,35 +1953,47 @@ def build_site(
         if domain:
             (tmp / "CNAME").write_text(domain + "\n", encoding="utf-8")
 
-        # 图片本地化：复用上次构建的 media，只下载新增图片；解决移动端访问 Telegram CDN 被阻断
+        # 图片本地化：按 (消息ID, 序号) 稳定命名，复用已有媒体，只下载真正新增的图片
         if local_media:
             old_media = out_dir / "media"
             if old_media.is_dir():
                 shutil.copytree(old_media, tmp / "media", dirs_exist_ok=True)
-            all_urls = [u for p in posts for u in p["photos"]]
-            media_map = download_media(all_urls, tmp / "media")
+            migrated = migrate_legacy_media(out_dir, tmp / "media", posts)
+            if migrated:
+                print(f"[info] 迁移旧版媒体到稳定文件名 {migrated} 个", flush=True)
+            media_items = [
+                (stable_media_key(p["id"], idx), u)
+                for p in posts
+                for idx, u in enumerate(p["photos"])
+                if u.startswith(("http://", "https://"))
+            ]
+            media_map = download_media(media_items, tmp / "media", channel=data["channel"])
             if media_map:
                 data = dict(data)
+                fallback = {"orig": "", "w": 0, "h": 0, "w480": "", "w960": ""}
                 data["posts"] = [
                     dict(
                         p,
-                        photos=[media_map.get(u, {}).get("orig", u) for u in p["photos"]],
-                        photo_meta=[media_map.get(u, {"orig": u, "w": 0, "h": 0, "w480": "", "w960": ""})
-                                    for u in p["photos"]],
+                        photos=[media_map.get(stable_media_key(p["id"], i), {}).get("orig", u)
+                                for i, u in enumerate(p["photos"])],
+                        photo_meta=[media_map.get(stable_media_key(p["id"], i),
+                                                  {**fallback, "orig": u})
+                                    for i, u in enumerate(p["photos"])],
                     )
                     for p in posts
                 ]
                 posts = data["posts"]
-            # 清理历史遗留的未引用媒体（如旧版 jpg），避免孤儿文件撑大站点
+            # 清理历史遗留的未引用媒体（旧版哈希命名、过期缩略图），避免孤儿文件撑大站点
             keep = set()
             for m in media_map.values():
                 for k in ("orig", "w480", "w960"):
                     v = m.get(k, "")
                     if v.startswith("/media/"):
                         keep.add(v.rsplit("/", 1)[-1])
-            for u in all_urls:
-                if u.startswith("/media/"):
-                    keep.add(u.rsplit("/", 1)[-1])
+            for p in posts:
+                for u in p["photos"]:
+                    if u.startswith("/media/"):
+                        keep.add(u.rsplit("/", 1)[-1])
             media_dir = tmp / "media"
             if media_dir.is_dir():
                 removed = 0
@@ -1952,7 +2121,7 @@ def build_site(
                 f'<h2>{esc(post_title(p))}</h2>'
                 f'<div class="time"><time datetime="{esc(p["datetime"])}">{esc(full or date_label)}</time>'
                 f' · #{p["id"]}</div></div>'
-                f'<div class="text-box content">{render_post_content(p)}</div>'
+                f'<div class="text-box content">{render_post_content(p, priority=True)}</div>'
                 f'<div class="post-nav"><a class="id-chip" href="{site_url}/posts/{p["id"]}.html">#{p["id"]}</a>'
                 f'<a href="{html.escape(p["url"], quote=True)}" target="_blank" rel="noopener">Telegram 原文 ↗</a>'
                 f'<button id="share-btn" class="share-btn" type="button" aria-label="分享这篇文章">分享本文</button>'
@@ -2030,9 +2199,10 @@ def build_site(
 
 
 def post_fingerprint(post: dict) -> str:
-    """正文指纹：覆盖时间、文本与图片变化，用于 --check-only 快速探测。"""
+    """正文指纹：覆盖时间、文本与图片数量；图片签名 URL 每次抓取会轮换，不能纳入指纹。"""
     payload = json.dumps(
-        [post.get("datetime", ""), post.get("text", ""), post.get("content", ""), post.get("photos", [])],
+        [post.get("datetime", ""), post.get("text", ""), post.get("content", ""),
+         len(post.get("photos", []) or [])],
         ensure_ascii=False, sort_keys=True,
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
